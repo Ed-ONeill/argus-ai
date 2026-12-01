@@ -223,13 +223,13 @@ export default function LandingPage() {
   const ms = useMarketState();
   const [mounted,           setMounted]           = useState(false);
   const [guestMode,         setGuestMode]         = useState(false);
-  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+  const [onboardingDismissed, setOnboardingDismissed] = useState<string | null>(null);
   const [_regimeStatus, setRegimeStatus] = useState<null | "unchanged" | "stronger" | "weaker" | "changed">(null);
   const briefSectionRef = useRef<HTMLDivElement>(null);
   useEffect(() => { setMounted(true); }, []);
 
   const { user, loading: authLoading } = useAuth();
-  const { firstName, onboardingCompleted, profile, refetch: refetchProfile } = useProfile();
+  const { firstName, onboardingCompleted, profile, loading: profileLoading, refetch: refetchProfile } = useProfile();
   const meta = user?.user_metadata as Record<string, string | undefined> | undefined;
   const needsNameCapture = !authLoading && !!user && !profile?.first_name && !meta?.first_name;
   const { followed } = useFollowedThemes();
@@ -345,8 +345,8 @@ export default function LandingPage() {
   // Show onboarding for new users who haven't completed it, OR for any signed-in
   // user who has no trusted first name (nameOnly overlay to collect it).
   const showOnboarding =
-    !authLoading && !!user &&
-    ((!onboardingCompleted && !onboardingDismissed) || needsNameCapture);
+    !authLoading && !profileLoading && !!user &&
+    ((!onboardingCompleted && onboardingDismissed !== user.id) || needsNameCapture);
 
   return (
     <div style={{ background: "#030710", minHeight: "100vh" }}>
@@ -355,7 +355,7 @@ export default function LandingPage() {
       {showOnboarding && (
         <OnboardingFlow
           onComplete={() => {
-            setOnboardingDismissed(true);
+            setOnboardingDismissed(user!.id);
             handleOpenBriefFromHero();
           }}
           needsNameCapture={needsNameCapture}
