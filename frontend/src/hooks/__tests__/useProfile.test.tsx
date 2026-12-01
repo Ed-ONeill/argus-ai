@@ -5,7 +5,7 @@ import { renderHook, act, waitFor, cleanup } from "@testing-library/react";
 // Controllable Supabase query chain: from().select().eq().maybeSingle().
 const { maybeSingle, upsert } = vi.hoisted(() => ({
   maybeSingle: vi.fn(),
-  upsert: vi.fn(() => Promise.resolve({ error: null })),
+  upsert: vi.fn<(payload: Record<string, unknown>, options?: unknown) => Promise<{ error: unknown }>>(),
 }));
 const auth = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 
@@ -34,7 +34,7 @@ const row = (name: string) => ({
   error: null,
 });
 
-beforeEach(() => { maybeSingle.mockReset(); upsert.mockClear(); });
+beforeEach(() => { maybeSingle.mockReset(); upsert.mockReset().mockResolvedValue({ error: null }); localStorage.clear(); });
 afterEach(() => cleanup());
 
 describe("useProfile — profile scoped to userId (defect 2)", () => {
@@ -126,5 +126,68 @@ describe("useProfile — synchronous ownership gate (pre-effect, defect 2)", () 
     auth.value = readyFor(null);
     rerender();
     expect(result.current.profile).toBeNull();
+  });
+});
+
+describe("profile persistence honesty", () => {
+  const missingNames = () => ({ data: { ...row("Existing display").data, first_name: null, last_name: "User's surname" }, error: null });
+  function metadataUser() {
+    auth.value = { ...readyFor("A"), user: { id: "A", user_metadata: { first_name: "Metadata", last_name: "Different" } } };
+  }
+  it.each(["returned", "thrown"])("does not patch the loaded profile after a %s backfill failure", async kind => {
+    metadataUser();
+    maybeSingle.mockResolvedValueOnce(missingNames());
+    if (kind === "returned") upsert.mockResolvedValueOnce({ error: { message: "denied" } });
+    else upsert.mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(() => useProfile());
+    await waitFor(() => expect(upsert).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(result.current.profile?.first_name).toBeNull();
+    expect(result.current.profile?.last_name).toBe("User's surname");
+    expect(result.current.firstName).toBe("Metadata"); // existing auth fallback preserved
+    expect(result.current.loading).toBe(false);
+    expect(upsert.mock.calls[0][0]).not.toHaveProperty("last_name");
+    expect(auth.value.user).toMatchObject({ id: "A" });
+  });
+  it("reflects a successful name backfill without overwriting an existing surname", async () => {
+    metadataUser();
+    maybeSingle.mockResolvedValueOnce(missingNames());
+    const { result } = renderHook(() => useProfile());
+    await waitFor(() => expect(result.current.profile?.first_name).toBe("Metadata"));
+    expect(result.current.profile?.last_name).toBe("User's surname");
+  });
+  it("ignores a late backfill after switching accounts", async () => {
+    metadataUser();
+    maybeSingle.mockResolvedValueOnce(missingNames());
+    let resolve!: (value: { error: null }) => void;
+    upsert.mockImplementationOnce(() => new Promise(r => { resolve = r; }));
+    const { result, rerender } = renderHook(() => useProfile());
+    await waitFor(() => expect(upsert).toHaveBeenCalledTimes(1));
+    auth.value = readyFor("B");
+    maybeSingle.mockResolvedValueOnce(row("Bob"));
+    rerender();
+    await act(async () => { resolve({ error: null }); });
+    await waitFor(() => expect(result.current.profile?.first_name).toBe("Bob"));
+  });
+  it("ignores the legacy browser marker and trusts only this account's server completion", async () => {
+    localStorage.setItem("argus_onboarding_v1", "done");
+    auth.value = readyFor("A");
+    maybeSingle.mockResolvedValueOnce({ data: { ...row("Alice").data, onboarding_completed: true }, error: null });
+    const { result, rerender } = renderHook(() => useProfile());
+    await waitFor(() => expect(result.current.onboardingCompleted).toBe(true));
+    auth.value = readyFor("B");
+    maybeSingle.mockResolvedValueOnce(row("Bob"));
+    rerender();
+    expect(result.current.onboardingCompleted).toBe(false);
+    await waitFor(() => expect(result.current.profile?.first_name).toBe("Bob"));
+    expect(result.current.onboardingCompleted).toBe(false);
+  });
+  it("settles transport failures without changing authentication", async () => {
+    auth.value = readyFor("A");
+    maybeSingle.mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(() => useProfile());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.profile).toBeNull();
+    expect(auth.value.accessToken).toBe("tok");
   });
 });

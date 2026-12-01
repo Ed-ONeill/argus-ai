@@ -199,13 +199,20 @@ export default function SettingsPage() {
     e.preventDefault();
     if (!user) return;
     setPLoading(true); setPError(null); setPSuccess(null);
-    const { error } = await supabase.from("profiles").upsert({
-      id:         user.id,
-      first_name: pFirstName.trim() || null,
-      last_name:  pLastName.trim()  || null,
-    }, { onConflict: "id" });
-    setPLoading(false);
-    if (error) { setPError(error.message); } else { setPSuccess("Profile updated."); refetch(); }
+    try {
+      const { data, error } = await supabase.from("profiles").upsert({
+        id:         user.id,
+        first_name: pFirstName.trim() || null,
+        last_name:  pLastName.trim()  || null,
+      }, { onConflict: "id" }).select("id").single();
+      if (error || data?.id !== user.id) {
+        setPError("We couldn't save your profile. Please try again.");
+      } else { setPSuccess("Profile updated."); refetch(); }
+    } catch {
+      setPError("We couldn't save your profile. Please try again.");
+    } finally {
+      setPLoading(false);
+    }
   }
 
   // ── Intelligence preferences ────────────────────────────────────────────────

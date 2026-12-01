@@ -22,6 +22,7 @@ export function useProfile() {
   const [owned,       setOwned]       = useState<{ ownerId: string | null; profile: Profile | null }>(
     { ownerId: null, profile: null });
   const [profLoading, setProfLoading] = useState(false);
+  const [settledFor, setSettledFor] = useState<string | null>(null);
   const [rev,         setRev]         = useState(0);
   const supabase = useMemo(() => createClient(), []);
 
@@ -49,17 +50,16 @@ export function useProfile() {
     let cancelled = false;
     setProfLoading(true);
 
-    supabase
+    Promise.resolve(supabase
       .from("profiles")
-      // NOTE: avatar_url removed — that column does not exist in the production
-      // profiles table (no migration adds it; it is read nowhere in the app), so
-      // selecting it produced a persistent PostgREST 400 "column does not exist".
+      // Keep this contract covered by the profile migration regression test.
       .select("display_name, first_name, last_name, created_at, onboarding_completed")
       .eq("id", userId)
-      .maybeSingle()   // zero rows → { data: null } success, never a 406/PGRST116
-      .then(({ data, error }) => {
+      .maybeSingle())   // zero rows → { data: null } success, never a 406/PGRST116
+      .then(async ({ data, error }) => {
         if (cancelled) return;
         setProfLoading(false);
+        setSettledFor(userId);
 
         // A profile-fetch failure must NOT invalidate the Supabase session, and
         // must NOT restore a previous owner — we leave `owned` as-is, and the
@@ -88,24 +88,25 @@ export function useProfile() {
         // (accounts created after the name fields were added to signup).
         const metaFirst = meta?.first_name?.trim();
         const metaLast  = meta?.last_name?.trim();
-        if (fetched && !fetched.first_name && (metaFirst || metaLast)) {
+        if (fetched && fetched.first_name == null && (metaFirst || metaLast)) {
           const patch: Record<string, string | null> = { id: userId };
           if (metaFirst) patch.first_name = metaFirst;
-          if (metaLast)  patch.last_name  = metaLast;
-          if (!fetched.display_name) {
+          if (metaLast && fetched.last_name == null) patch.last_name = metaLast;
+          if (fetched.display_name == null) {
             patch.display_name = [metaFirst, metaLast].filter(Boolean).join(" ") || null;
           }
-          supabase
+          const { error: saveError } = await supabase
             .from("profiles")
-            .upsert(patch, { onConflict: "id" })
-            .then(() => {
-              if (cancelled) return;
-              // Only patch if this identity still owns the loaded profile.
-              setOwned(prev => (prev.ownerId === userId && prev.profile
-                ? { ownerId: userId, profile: { ...prev.profile, ...patch } }
-                : prev));
-            });
+            .upsert(patch, { onConflict: "id" });
+          if (cancelled || saveError) return;
+          // Only reflect a successful write for the identity that loaded it.
+          setOwned(prev => (prev.ownerId === userId && prev.profile
+            ? { ownerId: userId, profile: { ...prev.profile, ...patch } }
+            : prev));
         }
+      }).catch(() => {
+        // Transport failures also leave authentication and loaded data intact.
+        if (!cancelled) { setProfLoading(false); setSettledFor(userId); }
       });
 
     return () => { cancelled = true; };
@@ -173,12 +174,9 @@ export function useProfile() {
     return new Date(dt).toLocaleDateString("en-US", { month: "long", year: "numeric" });
   }, [visibleProfile]);
 
-  const onboardingCompleted = useMemo(() => {
-    const localDone =
-      typeof window !== "undefined" &&
-      localStorage.getItem("argus_onboarding_v1") === "done";
-    return localDone || (visibleProfile?.onboarding_completed ?? false);
-  }, [visibleProfile]);
+  // The old browser-global marker could be set after failed writes or by another
+  // account. It is not evidence of this user's persisted completion.
+  const onboardingCompleted = visibleProfile?.onboarding_completed ?? false;
 
   return {
     profile: visibleProfile,
@@ -188,7 +186,7 @@ export function useProfile() {
     initials,
     memberSince,
     onboardingCompleted,
-    loading: authLoading || profLoading,
+    loading: authLoading || profLoading || (!!userId && authReady && hasSession && settledFor !== userId),
     refetch,
   };
 }

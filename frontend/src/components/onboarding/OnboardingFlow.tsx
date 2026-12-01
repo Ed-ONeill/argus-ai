@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRight, Check, User } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -52,9 +52,21 @@ interface Props {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function OnboardingFlow({ onComplete, needsNameCapture, nameOnly, firstName: propFirstName, onRefetchProfile }: Props) {
+export function OnboardingFlow(props: Props) {
+  const { user } = useAuth();
+  // A different account must never inherit the previous account's form or save.
+  return <OnboardingForm key={user?.id ?? "signed-out"} {...props} />;
+}
+
+function OnboardingForm({ onComplete, needsNameCapture, nameOnly, firstName: propFirstName, onRefetchProfile }: Props) {
   const { user }  = useAuth();
   const supabase  = useMemo(() => createClient(), []);
+  const active = useRef(true);
+  const inFlight = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
   const steps = useMemo<Step[]>(() => {
     if (nameOnly) return ["name"];
@@ -79,6 +91,11 @@ export function OnboardingFlow({ onComplete, needsNameCapture, nameOnly, firstNa
   const [selectedRole,     setRole]     = useState<string>("");
   const [selectedRegion,   setRegion]   = useState<string>("");
   const [saving,           setSaving]   = useState(false);
+  const [saveError,        setSaveError] = useState<string | null>(null);
+  const [changed, setChanged] = useState<Set<string>>(() => new Set());
+  function markChanged(field: string) {
+    setChanged(prev => new Set(prev).add(field));
+  }
 
   const stepIndex = steps.indexOf(step);
 
@@ -105,49 +122,67 @@ export function OnboardingFlow({ onComplete, needsNameCapture, nameOnly, firstNa
   }
 
   async function finish() {
+    if (inFlight.current) return;
+    if (!user) {
+      setSaveError("Please sign in before saving your profile.");
+      return;
+    }
+    inFlight.current = true;
     setSaving(true);
-    if (user) {
-      try {
+    setSaveError(null);
+    try {
         // Save name when captured in this session (full onboarding or nameOnly mode)
         if ((needsNameCapture || nameOnly) && capturedFirst.trim()) {
           const first = capturedFirst.trim();
           const last  = capturedLast.trim();
-          await supabase.auth.updateUser({
-            data: { first_name: first, last_name: last || undefined },
-          });
-          await supabase.from("profiles").upsert({
+          const { data, error } = await supabase.from("profiles").upsert({
             id:           user.id,
             first_name:   first,
             last_name:    last || null,
             // "First Last" format so display_name space-check is also valid
             display_name: [first, last].filter(Boolean).join(" "),
-          }, { onConflict: "id" });
-          onRefetchProfile?.();
+          }, { onConflict: "id" }).select("id").single();
+          if (!active.current) return;
+          if (error || data?.id !== user.id) throw new Error("Name was not saved");
         }
 
         if (!nameOnly) {
           // Full onboarding: save preferences and mark complete
-          await supabase.from("user_preferences").upsert({
+          const { data: preferences, error: preferencesError } = await supabase.from("user_preferences").upsert({
             user_id:                user.id,
-            followed_sectors:       selectedSectors,
-            followed_asset_classes: selectedAssets,
-            user_role:              selectedRole  || null,
-            region_focus:           selectedRegion || null,
+            // Preserve prior preferences when a returning user leaves a field alone.
+            ...(changed.has("sectors") ? { followed_sectors: selectedSectors } : {}),
+            ...(changed.has("assets") ? { followed_asset_classes: selectedAssets } : {}),
+            ...(changed.has("role") ? { user_role: selectedRole || null } : {}),
+            ...(changed.has("region") ? { region_focus: selectedRegion || null } : {}),
             updated_at:             new Date().toISOString(),
-          }, { onConflict: "user_id" });
+          }, { onConflict: "user_id" }).select("user_id").single();
+          if (!active.current) return;
+          if (preferencesError || preferences?.user_id !== user.id) throw new Error("Preferences were not saved");
 
-          await supabase.from("profiles")
-            .update({ onboarding_completed: true })
-            .eq("id", user.id);
-
-          localStorage.setItem("argus_onboarding_v1", "done");
+          const { data, error } = await supabase.from("profiles")
+            .upsert({ id: user.id, onboarding_completed: true }, { onConflict: "id" })
+            .select("id").single();
+          if (!active.current) return;
+          if (error || data?.id !== user.id) throw new Error("Completion was not saved");
         }
-      } catch {
-        // Non-fatal
+      // Updating auth metadata can immediately hide the parent's name prompt.
+      // Do it only after every required database write has been acknowledged.
+      if ((needsNameCapture || nameOnly) && capturedFirst.trim()) {
+        const { error } = await supabase.auth.updateUser({
+          data: { first_name: capturedFirst.trim(), last_name: capturedLast.trim() || undefined },
+        });
+        if (!active.current) return;
+        if (error) throw error;
       }
+      onRefetchProfile?.();
+      onComplete();
+    } catch {
+      if (active.current) setSaveError("We couldn't finish saving your profile. Your entries are still here; please try again.");
+    } finally {
+      inFlight.current = false;
+      if (active.current) setSaving(false);
     }
-    setSaving(false);
-    onComplete();
   }
 
   const variants = {
@@ -232,7 +267,7 @@ export function OnboardingFlow({ onComplete, needsNameCapture, nameOnly, firstNa
                   sub="Select the sectors most relevant to your work."
                   options={[...SECTORS]}
                   selected={selectedSectors}
-                  onToggle={v => toggle(selectedSectors, setSectors, v)}
+                  onToggle={v => { markChanged("sectors"); toggle(selectedSectors, setSectors, v); }}
                   onNext={advance}
                   onBack={back}
                 />
@@ -244,7 +279,7 @@ export function OnboardingFlow({ onComplete, needsNameCapture, nameOnly, firstNa
                   sub="Select the markets you actively follow."
                   options={[...ASSET_CLASSES]}
                   selected={selectedAssets}
-                  onToggle={v => toggle(selectedAssets, setAssets, v)}
+                  onToggle={v => { markChanged("assets"); toggle(selectedAssets, setAssets, v); }}
                   onNext={advance}
                   onBack={back}
                 />
@@ -253,7 +288,7 @@ export function OnboardingFlow({ onComplete, needsNameCapture, nameOnly, firstNa
               {step === "role" && (
                 <StepRoleSelect
                   selected={selectedRole}
-                  onSelect={setRole}
+                  onSelect={v => { markChanged("role"); setRole(v); }}
                   onNext={advance}
                   onBack={back}
                 />
@@ -265,7 +300,7 @@ export function OnboardingFlow({ onComplete, needsNameCapture, nameOnly, firstNa
                   sub="Select your primary geographic focus."
                   options={[...MARKETS]}
                   selected={selectedRegion}
-                  onSelect={setRegion}
+                  onSelect={v => { markChanged("region"); setRegion(v); }}
                   onNext={advance}
                   onBack={back}
                 />
@@ -284,6 +319,7 @@ export function OnboardingFlow({ onComplete, needsNameCapture, nameOnly, firstNa
               )}
             </motion.div>
           </AnimatePresence>
+          {saveError && <p role="alert" style={{ color: "#f87171", fontSize: "12px", marginTop: "16px" }}>{saveError}</p>}
         </div>
       </div>
     </div>
@@ -614,7 +650,7 @@ function StepSummary({ firstName, sectors, assets, role, region, saving, onFinis
           {firstName ? `Welcome to Argus, ${firstName}.` : "Welcome to Argus."}
         </p>
         <p style={{ fontSize: "12px", color: "rgba(255,255,255,0.30)" }}>
-          Your intelligence profile is calibrated.
+          Review your choices before saving. Unchanged fields keep your existing preferences.
         </p>
       </div>
 
