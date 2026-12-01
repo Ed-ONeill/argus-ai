@@ -266,6 +266,81 @@ def _build_salient_vocab(items: list) -> frozenset[str]:
 
 # ── Clustering predicate ───────────────────────────────────────────────────────
 
+# A deliberately small inflection vocabulary, local to the additional Path 1
+# route. No synonyms, country aliases, stemming, or changes to other tokenizers.
+_EVENT_VERB_FORMS = {
+    form: base
+    for base, forms in {
+        "give": "give gives gave given giving",
+        "recall": "recall recalls recalled recalling",
+        "file": "file files filed filing",
+    }.items()
+    for form in forms.split()
+}
+_PARAPHRASE_NOISE = _STOP_WORDS | _GENERIC_TOKENS | frozenset(
+    e.lower() for e in _NON_SPECIFIC
+) | frozenset({
+    "ceo", "chief", "executive", "president", "chairman", "spokesperson",
+    "did", "does", "doesn", "not", "denies", "denied", "alleged", "suspected",
+    "believe", "believes", "during", "against", "being", "about", "also",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "yesterday", "tomorrow", "week", "month", "year",
+})
+
+
+def _paraphrase_words(text: str) -> list[str]:
+    return [_EVENT_VERB_FORMS.get(w, w) for w in re.findall(r"[a-z0-9]+", text.lower())]
+
+
+def _entity_paraphrase_support(candidate: "FeedItem", primary: "FeedItem",
+                               identity_tokens: set[str]) -> bool:
+    """Additional evidence route, not a lower lexical-overlap threshold.
+
+    Require a shared verb + two object words in the HEADLINES, a shared detail
+    following that phrase, and extra context supplied by at least one bounded
+    RSS excerpt. Names/boilerplate alone or matching excerpts cannot carry it.
+    This groups event coverage, not factual agreement (negation stays in inputs).
+    """
+    if not candidate.published_dt or not primary.published_dt:
+        return False
+    # Do not introduce a new bridge through articles naming different companies.
+    if (set(candidate.affected_entities) - _NON_SPECIFIC
+            != set(primary.affected_entities) - _NON_SPECIFIC):
+        return False
+    numbers_c = set(re.findall(r"\d+(?:[.,]\d+)*", candidate.title))
+    numbers_p = set(re.findall(r"\d+(?:[.,]\d+)*", primary.title))
+    if numbers_c and numbers_p and numbers_c != numbers_p:
+        return False  # distinct quantities/periods need stronger evidence
+
+    excluded = _PARAPHRASE_NOISE | identity_tokens
+
+    def content(words: list[str] | tuple[str, ...]) -> set[str]:
+        return {w for w in words if len(w) > 2 and w.isalpha() and w not in excluded}
+
+    def phrases(words: list[str]) -> dict[tuple[str, ...], set[str]]:
+        found: dict[tuple[str, ...], set[str]] = {}
+        for i in range(len(words) - 2):
+            phrase = tuple(words[i:i + 3])
+            if (phrase[0] in _EVENT_VERB_FORMS.values()
+                    and len(content(phrase[1:])) == 2):
+                # Keep order: a shared person's name preceding an action cannot
+                # serve as the additional incident/object detail after it.
+                found.setdefault(phrase, set()).update(content(words[i + 3:]) - set(phrase))
+        return found
+
+    title_c, title_p = _paraphrase_words(candidate.title), _paraphrase_words(primary.title)
+    phrases_c, phrases_p = phrases(title_c), phrases(title_p)
+    if not any(phrases_c[p] & phrases_p[p] for p in phrases_c.keys() & phrases_p.keys()):
+        return False
+
+    # Feed ingestion already caps snippets at 500 chars. Bound defensive callers
+    # too; generated summaries and downstream theme/graph text are never inputs.
+    context_c = content(title_c + _paraphrase_words((candidate.snippet or "")[:500]))
+    context_p = content(title_p + _paraphrase_words((primary.snippet or "")[:500]))
+    shared_title = content(title_c) & content(title_p)
+    return bool((context_c & context_p) - shared_title)
+
+
 def _entity_event_support(candidate: "FeedItem", primary: "FeedItem",
                           entities: set[str]) -> bool:
     """Company identity cannot also serve as evidence of event identity.
@@ -273,7 +348,8 @@ def _entity_event_support(candidate: "FeedItem", primary: "FeedItem",
     Compare headline content after removing the supplied entities and their
     registered names/aliases. Require both multiple shared content words and
     substantial overlap, so a long name or one incidental topic cannot carry
-    Path 1. This is conservative lexical support, not semantic equivalence.
+    Path 1. A tightly gated phrase/excerpt route also supports paraphrases.
+    Neither route establishes semantic agreement.
     The registry is read only; entity resolution and other paths are unchanged.
     """
     from app.companies import COMPANY_REGISTRY
@@ -288,10 +364,11 @@ def _entity_event_support(candidate: "FeedItem", primary: "FeedItem",
     content_c = _title_tokens(candidate.title) - identity_tokens
     content_p = _title_tokens(primary.title) - identity_tokens
     shared = content_c & content_p
-    return (
+    lexical_support = (
         len(shared) >= _ENTITY_MIN_SUPPORT
         and len(shared) / len(content_c | content_p) >= _ENTITY_CONTENT_THRESH
     )
+    return lexical_support or _entity_paraphrase_support(candidate, primary, identity_tokens)
 
 
 def _should_cluster(
