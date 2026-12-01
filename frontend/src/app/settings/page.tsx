@@ -173,13 +173,14 @@ function PrefChip({ label, selected, onClick }: { label: string; selected: boole
 
 export default function SettingsPage() {
   const router  = useRouter();
-  const { user } = useAuth();
+  const { user, authReady } = useAuth();
   const { profile, firstName, lastName, fullName, initials, memberSince, refetch } = useProfile();
   const supabase = useMemo(() => createClient(), []);
 
   useEffect(() => {
-    if (user === null) router.replace("/auth");
-  }, [user, router]);
+    // A null user during session restoration is not a signed-out result.
+    if (authReady && user === null) router.replace("/auth");
+  }, [authReady, user, router]);
 
   // ── Profile name form ───────────────────────────────────────────────────────
 
