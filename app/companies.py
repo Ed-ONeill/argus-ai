@@ -268,6 +268,15 @@ def _has_ticker_context(ticker: str, text: str) -> bool:
     return ticker in _explicit_ticker_candidates(text)
 
 
+# Known personal epithets, evaluated on normalized text. Exclude only the
+# nickname occurrence: another Oracle mention in the same article can still
+# identify the company. Quotes or Buffett's presence alone are not exclusions.
+_ORACLE_EPITHET_RE = re.compile(
+    r"\boracle(?=\s+(?:of\s+omaha\b|"
+    r"to\s+(?:generations|legions)\s+of\s+investors\b))"
+)
+
+
 def resolve_companies(text: str, entities: list[str] | None = None,
                       limit: int = 8) -> list[str]:
     """Resolve canonical company tickers from free text (+ optional upstream
@@ -284,6 +293,8 @@ def resolve_companies(text: str, entities: list[str] | None = None,
     norm = _norm(text)
     for alias, ticker in _ALIAS_TO_TICKER.items():
         if f" {alias} " in norm:
+            if ticker == "ORCL" and f" {alias} " not in _ORACLE_EPITHET_RE.sub(" ", norm):
+                continue
             _add(ticker)
 
     # 2. EXPLICIT ticker intent — "Name (TICKER)" or "$TICKER". This is the only
@@ -303,6 +314,12 @@ def resolve_companies(text: str, entities: list[str] | None = None,
 
     # 4. upstream entity hints, held to the same registry rule
     for ent in entities or []:
+        # An earlier extraction of Buffett's nickname is not independent
+        # company evidence, even if the current headline has since changed.
+        # ORCL needs a surviving company-name or ticker mention above; other
+        # tickers retain their existing hint contract.
+        if ent == "ORCL" and ent not in seen:
+            continue
         rec = COMPANY_REGISTRY.get(ent)
         if rec and (not rec.ambiguous or _has_ticker_context(ent, text)):
             _add(ent)
