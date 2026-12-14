@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { planAdaptiveHero } from "../adaptiveHero";
 import { buildHero, buildEventView } from "../eventView";
 import { buildEventDossier } from "../intel/dossier";
+import { getLiveDevelopments } from "../sectorIntelligence";
 import { getInfluentialEntities } from "../industryIntelligence";
 import { buildSupport, buildBreakConditions } from "../workstationView";
 import { etfWindowStart } from "../marketBrief";
@@ -22,7 +23,7 @@ const article = { ...report, id: "a", snippet: "Google and Meta are partners.", 
 const base = { title, id: "e", uid: "stable", event_type: "earnings", evidence: [report], companies_direct: ["ORCL"],
   source_count: 1, theme_ids: [], editorial_score: 8, industries: [], companies: ["ORCL"] } as unknown as MarketEvent;
 function feed(events: MarketEvent[] = [base]) {
-  return { events, items: [article], clusters: [{ id: "e", primary: article, related: [], cluster_score: 55 }], generated_at: report.published } as unknown as FeedResponse;
+  return { events, items: [{ ...article }], clusters: [{ id: "e", primary: { ...article }, related: [], cluster_score: 55 }], generated_at: report.published } as unknown as FeedResponse;
 }
 
 describe("IQ1 executive briefing", () => {
@@ -78,6 +79,31 @@ describe("IQ1 executive briefing", () => {
     expect(entities.map(e => e.name)).toEqual(["AVGO"]);
     expect(entities[0].headline).toBe("AVGO 8-K · Item 8.01");
     expect(f.clusters[0].primary.title).toBe(title);
+  });
+  it("uses the same dated primary report in company rows and industry excerpts", () => {
+    const f = feed();
+    const primary = f.clusters[0].primary;
+    primary.title = "Senators push for an immediate halt of Nvidia AI chip sales";
+    primary.snippet = "Four senators called for an end to certain export licenses.";
+    primary.affected_entities = ["NVDA"];
+    primary.why_it_matters = "This compels Nvidia to reassess its export strategies and revenue forecasts.";
+    const [company] = getInfluentialEntities({ keyAssets: ["NVDA"] } as IndustryConfig, f.clusters, [], null, [], []);
+    expect(company.report).toMatchObject({ headline: primary.title, date: "2026-12-14", source: "Wire", url: report.url });
+    expect(getLiveDevelopments([...f.clusters, ...f.clusters])).toEqual([{ ...company.report, excerpt: primary.snippet }]);
+  });
+  it("never fills missing source text or dates from an analysis, cluster label or relative age", () => {
+    const f = feed();
+    const cl = f.clusters[0];
+    cl.theme_label = "An inferred theme";
+    Object.assign(cl.primary, { why_it_matters: "This forces an earnings revision.", published_ts: null });
+    expect(getLiveDevelopments([cl])[0].date).toBeNull();
+    for (const snippet of ["", "  ", cl.primary.title]) {
+      cl.primary.snippet = snippet;
+      expect(getLiveDevelopments([cl])).toEqual([]);
+    }
+    cl.primary.snippet = "An excerpt";
+    cl.primary.url = "";
+    expect(getLiveDevelopments([cl])).toEqual([]);
   });
   it("keeps thin support separate from active contradictions", () => {
     const p = { evidence: { data: { supporting: [{ pages: ["Markets"] }] } }, risks: { data: { weakening: [], contradictions: [{ kind: "low_diversity", detail: "one surface" }] } }, evolution: { status: "unavailable" } } as unknown as IntelligenceProfile;

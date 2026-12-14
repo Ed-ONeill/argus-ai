@@ -273,46 +273,17 @@ const MOMENTUM_META: Record<MomentumState, { label: string; cls: string }> = {
 
 // ── Live developments section ─────────────────────────────────────────────────
 
-const DEV_TYPE_COLOR: Record<LiveDevelopment["type"], string> = {
-  live:       "#10b981",
-  macro:      "#f59e0b",
-  structural: "#64748b",
-  risk:       "#ef4444",
-};
-
-const DEV_TYPE_LABEL: Record<LiveDevelopment["type"], string> = {
-  live:       "live",
-  macro:      "macro",
-  structural: "structural",
-  risk:       "risk",
-};
-
 function LiveDevelopmentsSection({ developments }: { developments: LiveDevelopment[] }) {
-  if (developments.length === 0) return null;
   return (
-    <ul className="space-y-2">
-      {developments.map((dev, i) => (
-        <motion.li
-          key={i}
-          initial={{ opacity: 0, x: -6 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: 0.04 + i * 0.035, duration: 0.2, ease: "easeOut" }}
-          className="flex items-start gap-2.5"
-        >
-          <span
-            className="text-[7px] mt-[5px] shrink-0 leading-none select-none"
-            style={{ color: DEV_TYPE_COLOR[dev.type] }}
-          >
-            ●
-          </span>
-          <p className="text-[12px] text-ink-secondary leading-relaxed flex-1">{sanitizeCopy(dev.text)}</p>
-          <span
-            className="text-[7.5px] font-bold uppercase tracking-wide shrink-0 mt-[3px] opacity-50"
-            style={{ color: DEV_TYPE_COLOR[dev.type] }}
-          >
-            {DEV_TYPE_LABEL[dev.type]}
-          </span>
-        </motion.li>
+    <ul className="divide-y divide-edge">
+      {developments.map(dev => (
+        <li key={dev.url} className="py-3 first:pt-0 last:pb-0">
+          <p className="max-w-[85ch] text-sm leading-relaxed text-ink-secondary">{dev.excerpt}</p>
+          <a href={dev.url} target="_blank" rel="noopener noreferrer" title={dev.headline}
+            className="mt-1 inline-block text-xs text-accent hover:underline">
+            {dev.source} · {dev.date ?? "Date unavailable"} ↗
+          </a>
+        </li>
       ))}
     </ul>
   );
@@ -1305,12 +1276,9 @@ export default function IndustryDetailPage() {
             <div className="flex items-center gap-2.5 mb-4">
               <Radio size={11} className="text-emerald-500 shrink-0" strokeWidth={2} />
               <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink">
-                Live Developments
+                Source excerpts
               </span>
               <span className="h-px flex-1 bg-edge" />
-              <span className="text-[8.5px] font-semibold uppercase tracking-[0.10em] text-ink-muted/50">
-                {liveDevelopments.filter(d => d.type === "live").length > 0 ? "feed + structural" : "structural"}
-              </span>
             </div>
             <LiveDevelopmentsSection developments={liveDevelopments} />
           </motion.section>
