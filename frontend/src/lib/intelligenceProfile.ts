@@ -103,7 +103,7 @@ export interface ProfileRisks {
   /** Recorded weakens-group relationships (real edges, never padded). */
   weakening: ProfileLink[];
   /** Evidence-engine contradictions against this entity. */
-  contradictions: Array<{ detail: string; severity: number }>;
+  contradictions: Array<{ detail: string; severity: number; kind?: string }>;
 }
 
 export interface ProfileEvidenceItem {
@@ -397,7 +397,7 @@ export function buildIntelligenceProfile(entityKey: string, inputs: ProfileInput
     return null;
   })();
   const weakening = centerEdges.filter(e => WEAKENS_RE.test(e.type)).map(e => toLink(e, centerId, null));
-  const contradictions = ev.found ? ev.contradictions.map(c => ({ detail: c.detail, severity: c.severity })) : [];
+  const contradictions = ev.found ? ev.contradictions.map(c => ({ detail: c.detail, severity: c.severity, kind: c.kind })) : [];
   const risks = invalidation || weakening.length > 0 || contradictions.length > 0
     ? section<ProfileRisks>("live", { invalidation, weakening, contradictions })
     : section<ProfileRisks>("partial", { invalidation: null, weakening: [], contradictions: [] }, "No recorded falsifiers, weakening edges, or contradictions in the current graph.");
@@ -407,7 +407,7 @@ export function buildIntelligenceProfile(entityKey: string, inputs: ProfileInput
   const explanation = [
     `Existence confidence ${Math.round(node.confidence)} from ${node.mentionCount} observation${node.mentionCount === 1 ? "" : "s"} across ${node.sources.length} page${node.sources.length === 1 ? "" : "s"}.`,
     trust !== null ? `Evidence trust ${trust} (${ev.found ? ev.verdict : "n/a"}) over ${totalEvidence} evidence point${totalEvidence === 1 ? "" : "s"}.` : "Evidence trust unresolved (insufficient signal).",
-    contradictions.length > 0 ? `${contradictions.length} active contradiction${contradictions.length === 1 ? "" : "s"} caps the read.` : "No active contradictions.",
+    contradictions.length > 0 ? `${contradictions.length} evidence limitation${contradictions.length === 1 ? "" : "s"} to review.` : "No active contradictions.",
   ].join(" ");
   const confidence = section<ProfileConfidence>("live", {
     existence: Math.round(node.confidence), conviction: Math.round(node.conviction),

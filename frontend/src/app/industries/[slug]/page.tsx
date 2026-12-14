@@ -530,7 +530,7 @@ function ActiveThemeCard({ theme, color, onOpen }: {
       )}
       {/* Narrative */}
       {narrative && (
-        <p className="text-[11.5px] text-ink-secondary leading-relaxed mb-2.5 line-clamp-2">{narrative}</p>
+        <p className="text-[11.5px] text-ink-secondary leading-relaxed mb-2.5 line-clamp-2">Theme hypothesis · {narrative}</p>
       )}
       {/* Footer: momentum + sources — each a single named metric, not one label standing in
           for two different numbers. */}
@@ -852,7 +852,7 @@ export default function IndustryDetailPage() {
   // projection has nothing to say, and never overrides it.
   const heroNarrative = forwardSentence
     ? (industry.name === industry.sector ? forwardSentence : `${industry.sector} sector context: ${forwardSentence}`)
-    : bestIndSignal?.narrative ?? null;
+    : null;
   const heroNarrativeIsCanonical = forwardSentence !== null;
   const topStoryTitle = bestIndSignal?.top_story_title ?? null;
   const topStoryUrl   = bestIndSignal?.top_story_url   ?? null;
@@ -1011,6 +1011,7 @@ export default function IndustryDetailPage() {
                   </p>
                   <p className="text-[9px] font-medium text-white/35 uppercase tracking-[0.14em] mt-0.5">
                     Signal Score
+                    <span className="block normal-case tracking-normal text-white/70">Relative activity · 0–100</span>
                   </p>
                 </div>
               </>
@@ -1549,10 +1550,11 @@ export default function IndustryDetailPage() {
                             {e.status === "leader" ? "↑" : "↓"}
                           </span>
                         )}
-                        {e.headline && (
-                          <span className="text-[9px] text-ink-muted/55 truncate flex-1 min-w-0">
+                        {e.headline && e.report && (
+                          <a href={e.report.url} target="_blank" rel="noopener noreferrer" className="flex-1 min-w-0 text-xs leading-relaxed text-ink-secondary hover:text-accent">
                             {e.headline}
-                          </span>
+                            <span className="block text-[11px] text-ink-muted">{e.report.source} · {e.report.date ?? "Date unavailable"} ↗</span>
+                          </a>
                         )}
                       </div>
                     );

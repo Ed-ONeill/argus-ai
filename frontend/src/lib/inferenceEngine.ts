@@ -292,10 +292,10 @@ export function inferTheme(themeIdOrLabel: string): ThemeInference {
   const primaryDriver = macroDrivers[0];
 
   const nextWatch = primaryDriver
-    ? `the ${primaryDriver} driver and fresh cross-source confirmation`
+    ? `the ${primaryDriver} driver and recent coverage across product surfaces`
     : "fresh confirmation across Feed, Listen and M&A";
   const invalidation = primaryDriver
-    ? `The ${primaryDriver} driver reverses, or cross-source confirmation fades.`
+    ? `The ${primaryDriver} driver reverses, or coverage narrows.`
     : "Cross-source confirmation fades and momentum stalls.";
 
   const thesis = buildThemeThesis(node, direction, es.pages, supportingEvidence, beneficiaryCompanies);
