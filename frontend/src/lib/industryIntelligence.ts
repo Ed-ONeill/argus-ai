@@ -6,8 +6,7 @@
 
 import type { StoryCluster, IndustrySignal, SectorIntelligence, ThemeIntelligence } from "./types";
 import { INDUSTRIES, type IndustryConfig } from "./industryConfig";
-import { sanitizeCopy } from "./utils";
-
+import { sourceReport, type SourceReport } from "./sectorIntelligence";
 import { isSectorEntityLabel } from "./intelligenceGraphAdapters";
 
 // Leadership rows can uppercase the industry name. Filter at the shared
@@ -21,7 +20,7 @@ export interface EntitySignal {
   isTicker:   boolean;
   mentions:   number;
   headline:   string;
-  report?: { headline: string; url: string; source: string; date: string | null };
+  report?: SourceReport;
   isKeyAsset: boolean;
   status:     "leader" | "laggard" | "neutral";
 }
@@ -54,13 +53,10 @@ export function getInfluentialEntities(
     const p       = cl.primary;
     const clScale = 1 + Math.floor(cl.cluster_score / 25); // 1–5 scaling factor
     const isKey   = p.affected_entities.some(e => assetSet.has(e.toUpperCase()));
+    const report = sourceReport(p);
     for (const entity of p.affected_entities) {
-      const linked = /^https?:\/\/[^\s]+$/i.test(p.url) && !!p.title?.trim();
       const record = add(entity, isKey ? clScale * 2 : clScale);
-      if (record && linked && !record.report) {
-        const date = p.published_ts;
-        record.report = { headline: sanitizeCopy(p.title), url: p.url, source: p.source, date: date && Number.isFinite(Date.parse(date)) ? new Date(date).toISOString().slice(0, 10) : null };
-      }
+      if (record && report && !record.report) record.report = report;
     }
   }
 

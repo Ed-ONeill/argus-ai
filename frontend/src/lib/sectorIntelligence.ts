@@ -22,7 +22,8 @@
  *    its own provenance; the editorial structural/regime fill is gone).
  */
 
-import type { SectorIntelligence, IndustrySignal, StoryCluster } from "./types";
+import type { FeedItem, SectorIntelligence, IndustrySignal, StoryCluster } from "./types";
+import { sanitizeCopy } from "./utils";
 
 // ── Entity and keyword maps ───────────────────────────────────────────────────
 
@@ -136,10 +137,13 @@ export function filterSectorClusters(
 
 // ── Types (rendered by the Industries page components) ───────────────────────
 
-export interface LiveDevelopment {
-  text: string;
-  type: "live" | "macro" | "structural" | "risk";
+export interface SourceReport {
+  headline: string;
+  source: string;
+  date: string | null;
+  url: string;
 }
+export interface LiveDevelopment extends SourceReport { excerpt: string }
 
 /** Leaders/laggards now come from SHARED graph exposure (profile
     beneficiaries / weakening edges) - the page constructs this shape from
@@ -179,30 +183,26 @@ export function getMomentumState(
   return "consolidating";
 }
 
-// ── Live developments: cluster-derived ONLY ──────────────────────────────────
-// Each line is real feed content (why_it_matters or theme label + entities +
-// source count). The editorial structural/regime dictionaries are deleted;
-// when the feed is quiet, the section is short - honestly.
-
-function clusterToDevelopment(cluster: StoryCluster): LiveDevelopment | null {
-  const why = cluster.primary.why_it_matters;
-  if (why && why.length > 25) return { text: why, type: "live" };
-
-  const label = cluster.theme_label;
-  if (!label) return null;
-
-  const entities = cluster.primary.affected_entities.slice(0, 2);
-  const entityPart = entities.length > 0 ? `, ${entities.join(", ")}` : "";
-  const countPart  = cluster.story_count > 1 ? ` (${cluster.story_count} sources)` : "";
-  return { text: `${label}${entityPart}${countPart}`, type: "live" };
+// The same source record supplies company headlines and publisher excerpts.
+// Pipeline summaries, predictions and cluster labels are never publisher copy.
+export function sourceReport(p: FeedItem): SourceReport | null {
+  const headline = sanitizeCopy(p.title);
+  if (!headline || !p.source?.trim() || !/^https?:\/\/[^\s]+$/i.test(p.url)) return null;
+  const time = Date.parse(p.published_ts ?? "");
+  return { headline, source: p.source, url: p.url,
+    date: Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : null };
 }
 
-export function getLiveDevelopments(clusters: StoryCluster[], max = 6): LiveDevelopment[] {
+export function getLiveDevelopments(clusters: StoryCluster[], max = 3): LiveDevelopment[] {
   const results: LiveDevelopment[] = [];
-  for (const cl of clusters) {
+  const seen = new Set<string>();
+  for (const { primary } of clusters) {
     if (results.length >= max) break;
-    const dev = clusterToDevelopment(cl);
-    if (dev) results.push(dev);
+    const report = sourceReport(primary);
+    const excerpt = sanitizeCopy(primary.snippet);
+    if (!report || !excerpt || excerpt === report.headline || seen.has(report.url)) continue;
+    seen.add(report.url);
+    results.push({ ...report, excerpt });
   }
   return results;
 }
