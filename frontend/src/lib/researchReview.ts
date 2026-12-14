@@ -4,7 +4,8 @@ export interface ReviewSnapshot {
   conviction: number | null; status: string | null; risk: string | null;
   watch: string | null; change: string | null;
 }
-export function reviewSnapshot(item: SavedItemVM): ReviewSnapshot {
+export type ReviewSubject = Pick<SavedItemVM, "key" | "live" | "conviction" | "status" | "risk" | "watch" | "latestChange">;
+export function reviewSnapshot(item: ReviewSubject): ReviewSnapshot {
   return { conviction: item.conviction, status: item.status, risk: item.risk,
     watch: item.watch, change: item.latestChange?.what ?? null };
 }

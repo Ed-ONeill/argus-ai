@@ -11,6 +11,8 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { ResearchTools, StoryTools } from "@/components/saved/ResearchTools";
+import { namedOrganizations, nextCheck, sourceArticle } from "@/lib/reporting";
 import { useFeed } from "@/hooks/useFeed";
 import { buildEventDossier } from "@/lib/intel/dossier";
 import { buildEventView, type EventChip, type EvidenceItem, type PriceChartViz } from "@/lib/eventView";
@@ -144,6 +146,12 @@ export default function EventPage({ clusterId }: { clusterId: string }) {
   }
 
   const { hero, whoAffected: who } = view;
+  const event = dossier!.event!;
+  const names = namedOrganizations(event);
+  const question = nextCheck(event);
+  const themes = feed?.theme_intelligence?.filter(t => event.theme_ids?.includes(t.id)) ?? [];
+  const lead = view.evidence?.items[0];
+  const excerpt = lead?.excerpt && lead.excerpt !== hero.headline && /^https?:\/\//i.test(lead.url) ? lead : null;
 
   return (
     <Shell>
@@ -157,6 +165,7 @@ export default function EventPage({ clusterId }: { clusterId: string }) {
           </div>
           <h1 className="mt-1.5 max-w-[34ch] font-serif text-[clamp(1.35rem,3vw,2rem)] font-normal leading-[1.2] tracking-[-0.01em] text-ink">{hero.headline}</h1>
           <a href="#evidence" className="mt-3 inline-block text-[12px] text-accent underline underline-offset-2">Inspect reporting and sources</a>
+          {feed && (names.length > 0 || !!event.companies_direct?.length || !!sourceArticle(feed, event)) && <ResearchTools><StoryTools feed={feed} id={event.id} /></ResearchTools>}
           {hero.visualization.kind === "price-chart" && (
             <div className="mt-4">
               <HeroChart viz={hero.visualization} />
@@ -165,6 +174,12 @@ export default function EventPage({ clusterId }: { clusterId: string }) {
         </header>
 
         {/* 1. What changed */}
+        {excerpt && (
+          <Section title="Reported development">
+            <p className="max-w-[64ch] font-serif text-[17px] leading-relaxed text-ink">{excerpt.excerpt}</p>
+            <a href={excerpt.url} target="_blank" rel="noopener noreferrer" className="text-xs text-accent">Source excerpt · {excerpt.source} ↗</a>
+          </Section>
+        )}
         {hero.summary && (
           <Section title="What changed">
             <p className="max-w-[64ch] font-serif text-[clamp(1.02rem,1.9vw,1.28rem)] leading-snug text-ink">{hero.summary}</p>
@@ -176,19 +191,19 @@ export default function EventPage({ clusterId }: { clusterId: string }) {
           {view.evidence ? (
             <>
               <p className="mb-1 text-[11px] text-ink-muted">{view.evidence.sourceCount} {view.evidence.sourceCount === 1 ? "source label" : "source labels"}{view.evidence.corroboration >= 2 ? `, ${view.evidence.corroboration} qualified` : ""}</p>
-              <p className="mb-2 text-[12px] leading-relaxed text-ink-muted">These reports cover the development. Source counts do not establish its financial impact or independently verify every interpretation.</p>
-              <ol className="flex flex-col divide-y divide-edge-subtle/50">{view.evidence.items.map((e, i) => <EvidenceRow key={`${e.url}-${i}`} e={e} />)}</ol>
+              <ol className="flex flex-col divide-y divide-edge-subtle/50">{view.evidence.items.map((e, i) => <EvidenceRow key={`${e.url}-${i}`} e={e === excerpt ? { ...e, excerpt: undefined } : e} />)}</ol>
             </>
           ) : (
             <p className="text-[13px] text-ink-muted">No sources are on record for this event yet.</p>
           )}
         </Section>
 
-        <Section title="Implications and uncertainty">
-          <p className="text-[13.5px] leading-relaxed text-ink-secondary">{IMPLICATION_LIMIT} Company mentions and broader market connections do not establish winners, losers, or a forecast.</p>
+        <Section title={question ? "Next check" : "Implications and uncertainty"}>
+          {question && <p className="mb-2 max-w-[62ch] text-base leading-relaxed text-ink">{question}</p>}
+          <p className="text-[13.5px] leading-relaxed text-ink-secondary">{IMPLICATION_LIMIT}</p>
         </Section>
         {/* Context remains inspectable without being presented as causal proof. */}
-        {view.whyInvestorsCare && (
+        {view.whyInvestorsCare && view.whyInvestorsCare.chain.length > 0 && (
           <Section title="Related context">
             <p className="max-w-[64ch] text-[13.5px] leading-relaxed text-ink-secondary">{view.whyInvestorsCare.read}</p>
             {view.whyInvestorsCare.chain.length > 0 && (
@@ -206,20 +221,24 @@ export default function EventPage({ clusterId }: { clusterId: string }) {
 
         {/* 4. Who's affected (required) */}
         <Section title="Companies and market context">
-          {(who.beneficiaries.length || who.losers.length || who.companies.length || who.industries.length || who.markets.length) ? (
+          {(names.length || who.beneficiaries.length || who.losers.length || who.companies.length || who.industries.length || who.markets.length) ? (
             <div className="flex flex-col gap-3">
               <ChipRow label="Beneficiaries" items={who.beneficiaries} color="#34D399" />
               <ChipRow label="Losers" items={who.losers} color="#F87171" />
               <ChipRow label="Companies named" items={who.companies} />
+              {names.length > 0 && <p className="text-sm text-ink-secondary">Named in the headline · {names.join(" · ")}</p>}
               <ChipRow label="Thematic context" items={who.industries} />
               <ChipRow label="Market reference" items={who.markets} />
-              <p className="text-[12px] text-ink-muted">Thematic context comes from linked market themes, not a demonstrated effect of this event.</p>
+              {who.industries.length > 0 && <p className="text-[12px] text-ink-muted">Thematic context reflects linked market themes. Exposure remains unverified.</p>}
             </div>
           ) : (
-            <p className="text-[13px] text-ink-muted">No specific companies or markets are named by this event yet.</p>
+            <p className="text-[13px] text-ink-muted">Argus has no verified company or market link for this report.</p>
           )}
         </Section>
-        <Link href="/workstation" className="text-[12px] text-accent underline underline-offset-2">Open Workstation for broader analysis</Link>
+        <div className="flex flex-wrap gap-3">
+          {themes.map(theme => <Link key={theme.id} href={`/workstation?kind=theme&subject=${encodeURIComponent(theme.name)}&event=${encodeURIComponent(event.id)}`} className="text-xs text-accent underline underline-offset-2">Explore {theme.name} in Workstation</Link>)}
+          <Link href="/workstation" className="text-xs text-ink-muted underline underline-offset-2">Open Workstation docket</Link>
+        </div>
 
         {/* 5. The other side (only when a credible one exists) */}
         {view.theOtherSide && (

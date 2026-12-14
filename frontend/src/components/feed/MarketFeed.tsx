@@ -9,6 +9,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { StoryTools } from "@/components/saved/ResearchTools";
 import { EntityChip } from "@/components/common/EntityChip";
 import { cn, timeAgo } from "@/lib/utils";
 import { buildCardsForEventIds, buildFeedStream, categoriesOf, type FeedCard, type FeedCategory } from "@/lib/feedStream";
@@ -18,7 +19,7 @@ export interface FeedFocus { id: string; label: string; eventIds: string[]; }
 
 const PAGE = 20;
 
-function Card({ card, index }: { card: FeedCard; index: number }) {
+function Card({ card, index, feed }: { card: FeedCard; index: number; feed?: FeedResponse }) {
   const meta = [
     card.sources ? `${card.sources} ${card.sources === 1 ? "source label" : "source labels"}` : null,
     card.when ? `Latest report ${timeAgo(card.when)}` : "Publication time unavailable",
@@ -51,6 +52,7 @@ function Card({ card, index }: { card: FeedCard; index: number }) {
         )}
         <span className="mt-1 flex items-center justify-between border-t border-edge-subtle pt-3 text-[11px] text-ink-secondary">Inspect reporting & evidence <span aria-hidden className="text-lg text-cyan-200">↗</span></span>
       </Link>
+      <StoryTools feed={feed} id={card.id} />
     </li>
   );
 }
@@ -85,7 +87,7 @@ export function MarketFeed({ feed, isLoading, focus, onClearFocus }: {
           </button>
         </div>
         {focused.length > 0 ? (
-          <ol className="flex flex-col gap-4">{focused.map((c, i) => <Card key={c.id} card={c} index={i} />)}</ol>
+          <ol className="flex flex-col gap-4">{focused.map((c, i) => <Card key={c.id} card={c} index={i} feed={feed} />)}</ol>
         ) : (
           <p className="text-[13px] leading-relaxed text-ink-muted">Everything on {focus.label} today is in your briefing above.</p>
         )}
@@ -94,7 +96,9 @@ export function MarketFeed({ feed, isLoading, focus, onClearFocus }: {
   }
 
   const visible = active === "All" ? stream : stream.filter((c) => c.category === active);
-  const shown = visible.slice(0, count);
+  const primary = visible.filter(c => !c.secondary);
+  const secondary = visible.filter(c => c.secondary);
+  const shown = primary.slice(0, count);
 
   if (isLoading && stream.length === 0) {
     return <div className="space-y-3" aria-hidden>{[0, 1, 2, 3].map((i) => <div key={i} className="h-20 animate-pulse rounded-lg bg-surface/40" />)}</div>;
@@ -125,10 +129,10 @@ export function MarketFeed({ feed, isLoading, focus, onClearFocus }: {
       </div>
 
       <ol className="flex flex-col gap-4">
-        {shown.map((c, i) => <Card key={c.id} card={c} index={i} />)}
+        {shown.map((c, i) => <Card key={c.id} card={c} index={i} feed={feed} />)}
       </ol>
 
-      {visible.length > count && (
+      {primary.length > count && (
         <div className="mt-5 flex justify-center">
           <button type="button" onClick={() => setCount((n) => n + PAGE)}
             className="rounded-lg border border-edge-subtle px-4 py-1.5 text-[11px] font-medium text-ink-secondary transition-colors hover:border-edge hover:text-ink motion-reduce:transition-none">
@@ -136,6 +140,10 @@ export function MarketFeed({ feed, isLoading, focus, onClearFocus }: {
           </button>
         </div>
       )}
+      {!!secondary.length && <details className="mt-6 border-t border-edge pt-4">
+        <summary className="cursor-pointer text-sm text-ink-secondary">Other reporting ({secondary.length})</summary>
+        <ol className="mt-4 flex flex-col gap-4">{secondary.map((c, i) => <Card key={c.id} feed={feed} card={c} index={i + primary.length} />)}</ol>
+      </details>}
     </div>
   );
 }

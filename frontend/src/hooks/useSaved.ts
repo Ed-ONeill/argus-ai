@@ -106,7 +106,7 @@ export function useSaved() {
   }, [user?.id]);
 
   // ── Query ────────────────────────────────────────────────────────────────────
-  const { data: savedItems = [] } = useQuery<FeedItem[]>({
+  const { data: savedItems = [], isPending, isError } = useQuery<FeedItem[]>({
     queryKey,
     queryFn: async () => {
       if (!user) return localGetItems();
@@ -149,7 +149,7 @@ export function useSaved() {
           why_it_matters:  item.why_it_matters  ?? null,
           impact:          item.impact          ?? null,
         },
-        { onConflict: "user_id,item_id" },
+        { onConflict: "user_id,item_id", ignoreDuplicates: true },
       );
       if (error) throw error;
     },
@@ -173,12 +173,16 @@ export function useSaved() {
   });
 
   return {
+    isPending, isError,
+    savingId: save.isPending ? save.variables?.id : remove.isPending ? remove.variables : undefined,
+    failedId: save.isError ? save.variables?.id : remove.isError ? remove.variables : undefined,
     savedIds,
     savedItems,
     isSaved:    (id: string)     => savedIds.includes(id),
     save:       (item: FeedItem) => save.mutate(item),
     remove:     (id: string)     => remove.mutate(id),
     toggleSave: (item: FeedItem) => {
+      save.reset(); remove.reset();
       if (savedIds.includes(item.id)) remove.mutate(item.id);
       else save.mutate(item);
     },

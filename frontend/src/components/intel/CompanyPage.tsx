@@ -4,6 +4,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { ResearchTools, WatchButton } from "@/components/saved/ResearchTools";
 import { useFeed } from "@/hooks/useFeed";
 import { useEntityRelationships } from "@/hooks/useEntityRelationships";
 import { buildCompanyDossier } from "@/lib/intel/dossier";
@@ -147,6 +148,7 @@ export default function CompanyPage({ ticker }: { ticker: string }) {
             <span className="font-mono text-[13px] text-ink-muted">{view.ticker}</span>
             {view.sector && <span className="text-[11px] uppercase tracking-[0.1em] text-ink-faint">{view.sector}</span>}
           </div>
+          <ResearchTools><WatchButton name={view.ticker} /></ResearchTools>
           {!view.identified && <p className="mt-1 text-[11px] text-ink-faint">Company details beyond the ticker are unavailable.</p>}
           <div className="mt-4"><HeroChart ticker={view.ticker} name={view.name} /></div>
         </header>
