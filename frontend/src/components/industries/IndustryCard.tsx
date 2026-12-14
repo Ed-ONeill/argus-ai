@@ -34,6 +34,8 @@ interface IndustryCardProps {
 export function IndustryCard({ industry, sectorData, industrySignal, topTheme, themeSignal, index }: IndustryCardProps) {
   // RC2-F1: every honesty decision lives in the view model. The card renders it.
   const v = buildIndustryCardView({ industry, sectorData, industrySignal, topTheme, themeSignal });
+  const detail = !v.hasIntelligence ? v.intelligenceText : industrySignal?.top_story_title ||
+    (topTheme ? `Related theme · ${topTheme}` : v.storyLabel);
 
   const sc    = v.sentiment ? SENTIMENT[v.sentiment] : null;
   const SIcon = sc?.Icon ?? null;
@@ -133,9 +135,9 @@ export function IndustryCard({ industry, sectorData, industrySignal, topTheme, t
                 "text-[10px] flex-1 leading-snug line-clamp-2",
                 v.hasIntelligence ? "text-ink-secondary" : "text-ink-muted/70 italic",
               )}
-              title={v.intelligenceText}
+              title={detail}
             >
-              {v.intelligenceText}
+              {detail}
             </p>
             <span className="text-[9px] font-medium text-ink-muted tabular-nums shrink-0 mt-px">
               {v.storyLabel}

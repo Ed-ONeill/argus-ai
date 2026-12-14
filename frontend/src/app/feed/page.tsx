@@ -16,6 +16,8 @@ import { NewStoriesBanner } from "@/components/feed/NewStoriesBanner";
 import { SettingsModal } from "@/components/layout/SettingsModal";
 import Link from "next/link";
 import { ArrowUpRight, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { WatchBrief } from "@/components/saved/WatchBrief";
+import { ResearchTools } from "@/components/saved/ResearchTools";
 import { MarketFeed } from "@/components/feed/MarketFeed";
 import { MarketLandscape } from "@/components/feed/MarketLandscape";
 import type { LandscapeNode } from "@/lib/marketLandscape";
@@ -95,12 +97,17 @@ export default function FeedPage() {
           </div>
 
           <div className="mt-10 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_250px]">
+          <ResearchTools>
+          <div className="min-w-0">
+          <WatchBrief feed={data} failed={!!error} />
           <MarketFeed
             feed={data}
             isLoading={isLoading}
             focus={focusNode ? { id: focusNode.id, label: focusNode.label, eventIds: focusNode.eventIds } : null}
             onClearFocus={() => setFocusNode(null)}
           />
+          </div>
+          </ResearchTools>
           <aside className="discovery-panel p-6 lg:sticky lg:top-24">
             <p className="discovery-eyebrow">A closer look</p>
             <h2 className="mt-3 font-serif text-2xl">From headline<br />to understanding.</h2>

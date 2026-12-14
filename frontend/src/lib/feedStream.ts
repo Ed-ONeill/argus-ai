@@ -1,3 +1,4 @@
+import { otherReporting } from "./editorialSelection";
 import { directCompanies, latestReportTime } from "./eventPresentation";
 // lib/feedStream.ts — the Feed as EDITORIAL DISCOVERY (Law-10 compliance).
 //
@@ -19,6 +20,7 @@ export interface FeedCardEntity { label: string; kind: EntityKind; }
 
 export interface FeedCard {
   id: string;
+  secondary?: boolean;
   category: FeedCategory;
   headline: string;              // what happened
   why: string | null;            // why it matters (one plain line; omitted if unavailable)
@@ -45,6 +47,7 @@ function fromEvent(ev: MarketEvent): FeedCard {
   const companies = directCompanies(ev);
   return {
     id: ev.id,
+    secondary: otherReporting(ev),
     category: EVENT_CATEGORY[ev.event_type] ?? "Markets",
     headline: sanitizeCopy(ev.title) ?? ev.title,
     why: null,

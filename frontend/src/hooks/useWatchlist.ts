@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/context/AuthContext";
 import { createClient } from "@/lib/supabase/client";
@@ -15,7 +15,7 @@ function localLoad(): WatchlistItem[] {
   try { return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]"); } catch { return []; }
 }
 function localSave(items: WatchlistItem[]) {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); } catch {}
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
 }
 
 // ── Merge localStorage → Supabase on first login ──────────────────────────────
@@ -50,19 +50,14 @@ export function useWatchlist() {
   const queryClient = useQueryClient();
   const queryKey    = ["watchlist", user?.id ?? "anon"] as const;
 
-  // Anonymous state — local only
-  // Retain pending anonymous items through a failed login migration. Signed-in
-  // rendering still exclusively uses the account-scoped remote query below.
-  const [localItems, setLocalItems] = useState<WatchlistItem[]>(localLoad);
-
-  // On login: merge localStorage → Supabase and clear local state
+  // On login, clear the anonymous cache only after migration succeeds.
   useEffect(() => {
     let active = true;
     if (user) {
       const userId = user.id;
       void mergeLocalToSupabase(userId, supabase).then((migrated) => {
         if (migrated) {
-          if (active) setLocalItems([]);
+          if (active) queryClient.removeQueries({ queryKey: ["watchlist", "anon"] });
           return queryClient.invalidateQueries({ queryKey: ["watchlist", userId] });
         }
       }).catch(() => { /* Keep local data on transport failure; retry on next login. */ });
@@ -71,15 +66,11 @@ export function useWatchlist() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
-  // Keep localStorage in sync while anonymous
-  useEffect(() => {
-    if (!user) localSave(localItems);
-  }, [localItems, user]);
-
   // ── Supabase query (logged-in only) ──────────────────────────────────────────
-  const { data: remoteItems = [] } = useQuery<WatchlistItem[]>({
+  const { data: watchlist = [], isPending, isError } = useQuery<WatchlistItem[]>({
     queryKey,
     queryFn: async () => {
+      if (!user) return localLoad();
       const { data, error } = await supabase
         .from("watchlist")
         .select("item_id, item_type, added_at")
@@ -94,12 +85,8 @@ export function useWatchlist() {
         addedAt: row.added_at as string,
       }));
     },
-    enabled: !!user,
     staleTime: 60_000,
   });
-
-  // Active list: remote when logged in, local when anonymous
-  const watchlist: WatchlistItem[] = user ? remoteItems : localItems;
 
   const watchedSet = useMemo(
     () => new Set(watchlist.map((w) => w.id.toLowerCase())),
@@ -115,22 +102,22 @@ export function useWatchlist() {
   const addMutation = useMutation({
     mutationFn: async ({ id, type }: { id: string; type: WatchlistItem["type"] }) => {
       if (!user) {
-        setLocalItems((prev) => {
-          if (prev.some((w) => w.id.toLowerCase() === id.toLowerCase())) return prev;
-          return [...prev, { id, type, addedAt: new Date().toISOString() }];
-        });
+        const prev = localLoad();
+        if (!prev.some(w => w.id.toLowerCase() === id.toLowerCase())) {
+          localSave([...prev, { id, type, addedAt: new Date().toISOString() }]);
+        }
         return;
       }
       const { error } = await supabase
         .from("watchlist")
         .upsert(
           { user_id: user.id, item_id: id, item_type: type },
-          { onConflict: "user_id,item_id" },
+          { onConflict: "user_id,item_id", ignoreDuplicates: true },
         );
       if (error) throw error;
     },
     onSuccess: () => {
-      if (user) queryClient.invalidateQueries({ queryKey });
+      return queryClient.invalidateQueries({ queryKey });
     },
   });
 
@@ -138,9 +125,7 @@ export function useWatchlist() {
   const removeMutation = useMutation({
     mutationFn: async (id: string) => {
       if (!user) {
-        setLocalItems((prev) =>
-          prev.filter((w) => w.id.toLowerCase() !== id.toLowerCase()),
-        );
+        localSave(localLoad().filter(w => w.id.toLowerCase() !== id.toLowerCase()));
         return;
       }
       const { error } = await supabase
@@ -151,7 +136,7 @@ export function useWatchlist() {
       if (error) throw error;
     },
     onSuccess: () => {
-      if (user) queryClient.invalidateQueries({ queryKey });
+      return queryClient.invalidateQueries({ queryKey });
     },
   });
 
@@ -168,10 +153,11 @@ export function useWatchlist() {
 
   const toggleItem = useCallback(
     (id: string, type: WatchlistItem["type"] = "ticker") => {
-      if (watchedSet.has(id.toLowerCase())) removeItem(id);
+      addMutation.reset(); removeMutation.reset();
+      if (watchedSet.has(id.toLowerCase())) removeItem(watchlist.find(w => w.id.toLowerCase() === id.toLowerCase())!.id);
       else addItem(id, type);
     },
-    [watchedSet, addItem, removeItem],
+    [watchlist, watchedSet, addItem, removeItem, addMutation, removeMutation],
   );
 
   const matchesWatchlist = useCallback(
@@ -180,7 +166,9 @@ export function useWatchlist() {
   );
 
   return {
-    watchlist,
+    watchlist, isPending, isError,
+    savingId: addMutation.isPending ? addMutation.variables?.id : removeMutation.isPending ? removeMutation.variables : undefined,
+    failedId: addMutation.isError ? addMutation.variables?.id : removeMutation.isError ? removeMutation.variables : undefined,
     isWatched,
     addItem,
     removeItem,

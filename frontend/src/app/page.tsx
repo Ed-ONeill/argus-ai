@@ -326,7 +326,7 @@ export default function LandingPage() {
     <motion.div custom={0} variants={fadeUp} initial="hidden" animate="visible"
       className="flex items-center gap-3 mb-8">
       <PulseDot color={pulseDotColor} />
-      <span style={{ fontSize: "10px", letterSpacing: "0.20em", fontWeight: 600, color: "rgba(255,255,255,0.36)" }}>LIVE</span>
+      <span style={{ fontSize: "10px", letterSpacing: "0.20em", fontWeight: 600, color: "rgba(255,255,255,0.36)" }}>LATEST SNAPSHOT</span>
       <div style={{ width: 1, height: 11, background: "rgba(255,255,255,0.10)" }} />
       <span style={{ fontSize: "10px", letterSpacing: "0.14em", color: regimeColor }}>
         {ms.riskRegime === "risk-on" ? "RISK ON" : ms.riskRegime === "risk-off" ? "RISK OFF" : "NEUTRAL"}

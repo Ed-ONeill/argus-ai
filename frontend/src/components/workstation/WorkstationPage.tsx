@@ -5,6 +5,8 @@
 // reasoning — it calls the canonical engines and hands their output to buildWorkstationView.
 
 import { useMemo } from "react";
+import Link from "next/link";
+import { nextCheck } from "@/lib/reporting";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useFeed } from "@/hooks/useFeed";
 import { useArgusIntelligence } from "@/hooks/useArgusIntelligence";
@@ -25,6 +27,8 @@ export default function WorkstationPage() {
   const subjectLabel = params.get("subject");
   const kind = params.get("kind") ?? "theme";
   const themeData = feed?.theme_intelligence;
+  const origin = feed?.events?.find(e => e.id === params.get("event") && kind === "theme" &&
+    themeData?.some(t => t.name === subjectLabel && e.theme_ids?.includes(t.id)));
 
   const { view, mapVM }: { view: WorkstationView; mapVM: MapVM | null } = useMemo(() => {
     const themes = themeData ?? [];
@@ -61,6 +65,12 @@ export default function WorkstationPage() {
   return (
     <div className="brief-dark min-h-[calc(100vh-3.5rem)] bg-canvas text-ink">
       <div className="mx-auto max-w-3xl px-5 pb-16 pt-8 sm:px-8">
+        {origin && <aside className="mb-6 space-y-2 rounded-xl border border-edge p-4">
+          <p className="text-xs uppercase tracking-wider text-ink-muted">Reporting behind your question</p>
+          <Link className="font-serif text-lg text-accent" href={`/event/${encodeURIComponent(origin.id)}`}>{origin.title} ↗</Link>
+          {nextCheck(origin) && <p className="text-sm text-ink-secondary">{nextCheck(origin)}</p>}
+          <p className="text-xs text-ink-muted">The analysis below covers the broader theme.</p>
+        </aside>}
         {view.mode === "docket"
           ? <Docket items={view.docket} onOpen={openCase} />
           : <CaseThread view={view} mapVM={mapVM} onBack={() => router.push("/workstation")} />}

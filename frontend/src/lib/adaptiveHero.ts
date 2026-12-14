@@ -1,4 +1,5 @@
-import { directCompanies } from "./eventPresentation";
+import { marketStories } from "./editorialSelection";
+import { eventSubjectTicker } from "./eventSubject";
 // lib/adaptiveHero.ts — the deterministic Adaptive Hero selector (PX3 / PX3.1). Pure.
 //
 // The Hero adapts its emphasis to the day's LEAD INTELLIGENCE. Today that lead intelligence
@@ -37,29 +38,29 @@ export interface AdaptiveHeroPlan {
 // Company/price-driven lead -> the move is the story. Mechanism-driven -> the why is.
 const COMPANY_TYPES = new Set<MarketEvent["event_type"]>(["earnings", "single_name", "price_echo", "ma"]);
 
-const TICKER_RE = /^[A-Z]{1,5}$/;
-
 // Authored representative proxies for mechanism days (labeled, deterministic; order = priority).
 const REP_ETF: [RegExp, string, string][] = [
-  [/\bcpi\b|\binflation\b|\bpce\b/i, "TIP", "inflation"],
-  [/treasury|\byields?\b/i, "TLT", "Treasury yields"],
-  [/federal reserve|\bfed\b|\bfomc\b|rate cut|rate hike|\brates?\b/i, "TLT", "rates"],
+  [/\b(cpi|inflation|pce)\b/i, "TIP", "inflation-linked Treasuries"],
   [/\bcrude\b|\boil\b|\bbrent\b|\bopec\b/i, "USO", "oil"],
   [/\bgold\b/i, "GLD", "gold"],
-  [/\bdollar\b|\bdxy\b/i, "UUP", "the dollar"],
-  [/\bchina\b/i, "FXI", "China"],
-  [/nasdaq|\btech\b/i, "QQQ", "big tech"],
-  [/s&p|\bmarket\b|\bstocks?\b|equit/i, "SPY", "the market"],
+  [/\b(treasuries|treasury yields?|federal reserve|federal open market committee|fed|fomc|rate cuts?|rate hikes?|interest rates?)\b/i, "TLT", "Treasuries"],
+  [/\b(us dollar|dollar index|dxy)\b/i, "UUP", "the US dollar"],
+  [/\b(china|chinese)(?:’s|'s)? (?:stocks|equities|shares|stock market)\b/i, "FXI", "Chinese equities"],
+  [/\b(bitcoin|btc)\b/i, "IBIT", "Bitcoin"],
+  [/\b(nasdaq|tech stocks|tech shares)\b/i, "QQQ", "the Nasdaq-100"],
+  [/\b(s&p 500|stock market|stocks|us equities)\b/i, "SPY", "the S&P 500"],
 ];
 
 function companyInstrument(ev: MarketEvent): HeroInstrument | null {
-  const names = directCompanies(ev);
-  const ticker = names.map((s) => s.trim()).find((s) => TICKER_RE.test(s));
+  const ticker = eventSubjectTicker(ev);
   return ticker ? { symbol: ticker.toUpperCase(), exchange: "US", representative: false } : null;
 }
 
-function representativeInstrument(ev: MarketEvent): HeroInstrument | null {
-  const hay = `${ev.title} ${(ev.industries ?? []).join(" ")}`;
+export function representativeInstrument(ev: MarketEvent): HeroInstrument | null {
+  const hay = ev.title;
+  // Avoid a US inflation or rate proxy for a clearly foreign release.
+  if (/\b(euro ?zone|ecb|uk|british|canada|japan|germany|india|australia)\b/i.test(hay)
+    && /\b(inflation|cpi|rates?|rate cuts?)\b/i.test(hay)) return null;
   for (const [re, symbol, of] of REP_ETF) {
     if (re.test(hay)) return { symbol, exchange: "US", representative: true, representativeOf: of };
   }
@@ -68,7 +69,7 @@ function representativeInstrument(ev: MarketEvent): HeroInstrument | null {
 
 /** The single most editorially significant real event — today's lead intelligence source. */
 export function leadEventOf(feed: FeedResponse | undefined): MarketEvent | null {
-  const events = [...(feed?.events ?? [])].sort((a, b) => (b.editorial_score ?? 0) - (a.editorial_score ?? 0));
+  const events = marketStories(feed?.events ?? []);
   return events[0] ?? null;
 }
 

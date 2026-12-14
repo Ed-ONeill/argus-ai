@@ -25,7 +25,9 @@ import { useFollowedThemes } from "@/hooks/useFollowedThemes";
 import { useThemeWatchlist } from "@/hooks/useThemeWatchlist";
 import { useAuth } from "@/context/AuthContext";
 import { useArgusIntelligence } from "@/hooks/useArgusIntelligence";
-import { StoryCard } from "@/components/feed/StoryCard";
+import { ResearchTools, SaveButton } from "@/components/saved/ResearchTools";
+import { WatchBrief } from "@/components/saved/WatchBrief";
+import { useFeed } from "@/hooks/useFeed";
 import { buildSavedIntel, type SavedEntityInput, type SavedItemVM } from "@/lib/savedIntel";
 import { deriveMorningBriefDeltas, type MorningBriefDelta } from "@/lib/intelligenceDeltas";
 import { getTrackedThemes } from "@/lib/themeSnapshots";
@@ -131,7 +133,12 @@ function MonitoredRow({ item }: { item: SavedItemVM }) {
 }
 
 export default function SavedPage() {
-  const { savedItems, toggleSave } = useSaved();
+  return <ResearchTools><SavedContent /></ResearchTools>;
+}
+
+function SavedContent() {
+  const { data: feed, error } = useFeed();
+  const { savedItems, isError, isPending } = useSaved();
   const { user, loading }          = useAuth();
   const { watchlist }              = useWatchlist();
   const { followed }               = useFollowedThemes();
@@ -239,6 +246,7 @@ export default function SavedPage() {
       </div>
 
       <ResearchSyncStatus />
+      <WatchBrief feed={feed} failed={!!error} items={monitoredItems} />
       {/* ── Standing Watch summary - a projection of the shared ledger and
              research priorities over the monitored set ─────────────────── */}
       {summary && (
@@ -277,7 +285,7 @@ export default function SavedPage() {
               </p>
             )}
             {summary.changed === 0 && summary.contradicted.length === 0 && (
-              <p className="text-[11px] text-ink-muted">No material changes recorded against your watch this cycle.</p>
+              <p className="text-[11px] text-ink-muted">No changes recorded in the current theme and company history.</p>
             )}
           </div>
         </div>
@@ -291,13 +299,13 @@ export default function SavedPage() {
         </div>
         {vm.items.status === "unavailable" ? (
           <p className="text-[11.5px] text-ink-muted py-4">
-            {vm.items.note ?? "Nothing monitored yet."} Follow themes from Markets or the Theme Terminal, or watch entities from the feed.
+            Follow themes from Markets or watch a company above to see its broader market context.
           </p>
         ) : (
           <>
             {vm.items.note && <p className="text-[9px] text-ink-muted/70 italic mb-2">{vm.items.note}</p>}
             <div className="space-y-2">
-              {monitoredItems.map(item => <div key={`${user?.id ?? "anonymous"}:${item.key}`}><MonitoredRow item={item} /><ResearchReview item={item} /></div>)}
+              {monitoredItems.map(item => <div key={`${user?.id ?? "anonymous"}:${item.key}`}><MonitoredRow item={item} />{item.kind !== "company" && <ResearchReview item={item} />}</div>)}
             </div>
           </>
         )}
@@ -308,7 +316,7 @@ export default function SavedPage() {
         <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-secondary">Saved Stories</span>
         <span className="h-px flex-1 bg-edge" />
       </div>
-      {savedItems.length === 0 ? (
+      {isPending || loading ? <p>Loading bookmarks…</p> : isError ? <p role="alert">Bookmarks unavailable. Reload to retry.</p> : savedItems.length === 0 ? (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -317,7 +325,7 @@ export default function SavedPage() {
           <Bookmark size={32} className="mx-auto mb-3 opacity-30" />
           <p className="text-sm">No saved stories yet.</p>
           <p className="text-xs mt-1 opacity-70">
-            Bookmark articles from the feed using the save button.
+            Choose Save report on a Feed story or Event.
           </p>
         </motion.div>
       ) : (
@@ -329,11 +337,15 @@ export default function SavedPage() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: i * 0.04 }}
             >
-              <StoryCard
-                item={item}
-                isSaved={true}
-                onSave={() => toggleSave(item)}
-              />
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-edge p-4">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-ink-muted">{item.source} · {item.category}</p>
+                  {/^https?:\/\//i.test(item.url)
+                    ? <a className="font-serif text-lg hover:text-accent" href={item.url} target="_blank" rel="noopener noreferrer">{item.title} ↗</a>
+                    : <p>{item.title}</p>}
+                </div>
+                <SaveButton article={item} />
+              </div>
             </motion.div>
           ))}
         </div>

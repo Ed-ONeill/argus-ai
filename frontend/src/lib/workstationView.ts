@@ -170,7 +170,7 @@ export function buildHypothesis(
   // 3. No canonical exposure, but a recorded forward direction exists: state THAT,
   //    which is a recorded fact, rather than the subject's name.
   if (fwd && label) {
-    return { statement: `Testing whether ${label} keeps ${fwd.direction}.`, basis: fwdClause };
+    return { statement: `Will the ${fwd.direction} outlook for ${label} hold?`, basis: fwdClause };
   }
 
   // 4. Nothing recorded to test - stay honestly insufficient.
@@ -248,7 +248,8 @@ export function buildSupport(p: IntelligenceProfile | null): Support | null {
   if (independent >= 1) supports.push(`${independent} product ${independent === 1 ? "surface" : "surfaces"}`);
   if (links >= 2) supports.push(`support recorded across ${links} links in the chain`);
   const against: string[] = [];
-  if (contradictions > 0) against.push(`${contradictions === 1 ? "an unresolved contradiction" : `${contradictions} unresolved contradictions`}`);
+  const conflicts = risks?.contradictions.filter(c => c.kind !== "low_diversity").length ?? 0;
+  if (conflicts > 0) against.push(conflicts === 1 ? "an unresolved contradiction" : `${conflicts} unresolved contradictions`);
   if (e.supporting.some((s) => new Set(s.pages ?? []).size <= 1)) against.push("one link appears on at most one product surface");
   if (evo && evo.sessions < 3) against.push("limited historical precedent");
 
@@ -262,7 +263,7 @@ export function buildBreakConditions(p: IntelligenceProfile | null): BreakCondit
   const r = p.risks.data;
   const conflicts: string[] = [
     ...r.weakening.map((w) => `${w.label} could weaken the chain.`),
-    ...r.contradictions.map((c) => c.detail),
+    ...r.contradictions.filter(c => c.kind !== "low_diversity").map((c) => c.detail),
   ].slice(0, 5);
   if (!r.invalidation && conflicts.length === 0) return null;
   return { invalidation: r.invalidation, conflicts };

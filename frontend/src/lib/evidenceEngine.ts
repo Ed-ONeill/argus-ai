@@ -551,7 +551,7 @@ function contradictionsForNode(node: IntelNode): Contradiction[] {
 
   // Low source diversity.
   const pages = uniq(edges.flatMap(e => e.originatingPages));
-  if (edges.length && pages.length < 2) findings.push({ kind: "low_diversity", detail: `Only ${plural(pages.length, "source type")} confirms this`, severity: 35 });
+  if (edges.length && pages.length < 2) findings.push({ kind: "low_diversity", detail: `Coverage is limited to ${plural(pages.length, "product surface")}.`, severity: 35 });
 
   // Stale evidence.
   const recency = recencyDaysOf(node);
@@ -705,10 +705,10 @@ export function evaluateEvidenceForNode(nodeIdOrLabel: string): NodeEvidence {
   const topSource = sourceBreakdown[0];
 
   const reasoningSteps: ReasoningStep[] = [
-    { claim: `Evidence for ${node.label} is ${verdict}`, evidence: `${plural(supporting.length, "supporting link")} across ${plural(pages.length, "source type")}.`, confidence: totalScore, sourceType: pages.length >= 2 ? "cross_market" : "graph" },
+    { claim: `Evidence for ${node.label} is ${verdict}`, evidence: `${plural(supporting.length, "supporting link")} across ${plural(pages.length, "product surface")}.`, confidence: totalScore, sourceType: pages.length >= 2 ? "cross_market" : "graph" },
   ];
   if (topSource) reasoningSteps.push({ claim: `Highest-reliability source: ${topSource.source}`, evidence: `Reliability ${topSource.reliability} of 100.`, confidence: topSource.reliability, sourceType: "graph" });
-  if (pages.length) reasoningSteps.push({ claim: `Confirmed by ${plural(pages.length, "source type")}`, evidence: list(pages as string[]), confidence: components.confirmation, sourceType: "cross_market" });
+  if (pages.length) reasoningSteps.push({ claim: `Recorded across ${plural(pages.length, "product surface")}`, evidence: list(pages as string[]), confidence: components.confirmation, sourceType: "cross_market" });
   reasoningSteps.push({ claim: "Freshness", evidence: `Latest supporting evidence is about ${round(recencyDays)} days old.`, confidence: components.freshness, sourceType: "graph" });
   if (findings.length) reasoningSteps.push({ claim: `${plural(findings.length, "contradiction")} detected`, evidence: list(uniq(findings.map(f => f.kind.replace(/_/g, " ")))), confidence: components.contradictionPenalty, sourceType: "graph" });
 
@@ -749,7 +749,7 @@ export interface InferenceEvidence {
 function fromNodeEvidence(inference: AnyInference, ev: NodeEvidence, originalConfidence: number): InferenceEvidence {
   const adjustedConfidence = round(originalConfidence * (1 - ev.contradictionScore / 200));
   const whyTrustThis: string[] = [];
-  if (ev.confirmationScore >= 40) whyTrustThis.push(`Confirmed across ${plural(uniq(ev.supportingEvidence.flatMap(i => i.pages)).length, "source type")}.`);
+  if (ev.confirmationScore >= 40) whyTrustThis.push(`Recorded across ${plural(uniq(ev.supportingEvidence.flatMap(i => i.pages)).length, "product surface")}.`);
   if (ev.sourceBreakdown[0]) whyTrustThis.push(`Top source ${ev.sourceBreakdown[0].source} (reliability ${ev.sourceBreakdown[0].reliability}).`);
   if (ev.independenceScore >= 50) whyTrustThis.push(`${plural(uniq(ev.supportingEvidence.map(i => i.sourceName ?? i.type)).length, "independent source")}.`);
   const whyBeCareful: string[] = ev.contradictions.slice(0, 3).map(c => c.detail);
@@ -841,7 +841,7 @@ export function evaluateEvidenceForNarrative(narrative: NarrativePath | Narrativ
   return {
     originalNarrative: narrative, pathEvidenceScore, weakestLink, strongestLink, sourceDiversity,
     contradictionRisk, trustScore,
-    explanation: `Path trust ${trustScore} over ${plural(steps.length, "step")}, ${plural(sourceDiversity, "distinct source type")}. Weakest link: ${weakestLink.node.label} (${weakestLink.trust}). ${contradictionRisk > 0 ? `Contradiction risk ${contradictionRisk}.` : "No contradictions detected."}`,
+    explanation: `Path trust ${trustScore} over ${plural(steps.length, "step")}, ${plural(sourceDiversity, "product surface")}. Weakest link: ${weakestLink.node.label} (${weakestLink.trust}). ${contradictionRisk > 0 ? `Contradiction risk ${contradictionRisk}.` : "No contradictions detected."}`,
   };
 }
 

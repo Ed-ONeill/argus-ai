@@ -64,7 +64,11 @@ export function LeadStory({ story, why, watchLine }: {
       </div>
 
       {/* Why it's moving — attached to this story */}
-      {why && (
+      {story.report && <div className="space-y-1 border-l-2 border-accent/40 pl-3.5">
+        <p className="max-w-[64ch] text-sm leading-relaxed text-ink-secondary">{story.report.excerpt}</p>
+        <a href={story.report.url} target="_blank" rel="noopener noreferrer" className="text-xs text-accent">Source excerpt · {story.report.source} ↗</a>
+      </div>}
+      {why && !story.report && (
         <div className="flex flex-col gap-2 border-l-2 border-accent/40 pl-3.5">
           <p className="max-w-[64ch] text-[13px] leading-relaxed text-ink-secondary">{why.read}</p>
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
@@ -87,9 +91,9 @@ export function LeadStory({ story, why, watchLine }: {
 
       <Link href={`${story.href}#evidence`} className="text-[12px] text-accent underline underline-offset-2">Inspect reporting and implications</Link>
       {/* What to watch — the forward line */}
-      {watchLine && (
+      {(story.check || watchLine) && (
         <p className="text-[11.5px] text-ink-muted">
-          <span className="font-semibold uppercase tracking-[0.14em] text-ink-faint">Watch </span>{watchLine}
+          <span className="font-semibold uppercase tracking-[0.14em] text-ink-faint">Next check </span>{story.check || watchLine}
         </p>
       )}
     </section>

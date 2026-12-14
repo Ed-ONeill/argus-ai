@@ -15,6 +15,7 @@ export interface EntitySignal {
   isTicker:   boolean;
   mentions:   number;
   headline:   string;
+  report?: { headline: string; url: string; source: string; date: string | null };
   isKeyAsset: boolean;
   status:     "leader" | "laggard" | "neutral";
 }
@@ -31,15 +32,15 @@ export function getInfluentialEntities(
   const leaderSet  = new Set(leaders.map(l => l.toUpperCase()));
   const laggardSet = new Set(laggards.map(l => l.toUpperCase()));
 
-  const map = new Map<string, { originalName: string; mentions: number; headlines: string[] }>();
+  const map = new Map<string, { originalName: string; mentions: number; report?: EntitySignal["report"] }>();
 
-  function add(name: string, headline = "", weight = 1) {
+  function add(name: string, weight: number) {
     if (!name || name.trim().length < 2) return;
     const key = name.toUpperCase();
-    if (!map.has(key)) map.set(key, { originalName: name, mentions: 0, headlines: [] });
+    if (!map.has(key)) map.set(key, { originalName: name, mentions: 0 });
     const e = map.get(key)!;
     e.mentions += weight;
-    if (headline && e.headlines.length < 2) e.headlines.push(headline);
+    return e;
   }
 
   // Cluster entity mentions — weighted by cluster quality score
@@ -48,7 +49,13 @@ export function getInfluentialEntities(
     const clScale = 1 + Math.floor(cl.cluster_score / 25); // 1–5 scaling factor
     const isKey   = p.affected_entities.some(e => assetSet.has(e.toUpperCase()));
     for (const entity of p.affected_entities) {
-      add(entity, p.why_it_matters || p.title, isKey ? clScale * 2 : clScale);
+      if (isSectorEntityLabel(entity)) continue;
+      const linked = /^https?:\/\/[^\s]+$/i.test(p.url) && !!p.title?.trim();
+      const record = add(entity, isKey ? clScale * 2 : clScale);
+      if (record && linked && !record.report) {
+        const date = p.published_ts;
+        record.report = { headline: p.title.trim(), url: p.url, source: p.source, date: date && Number.isFinite(Date.parse(date)) ? new Date(date).toISOString().slice(0, 10) : null };
+      }
     }
   }
 
@@ -56,20 +63,20 @@ export function getInfluentialEntities(
   for (const sig of indSignals) {
     if (!sig.top_entity) continue;
     const sigScale = 2 + Math.floor(sig.signal_score / 20); // 2–7 scaling
-    add(sig.top_entity, sig.narrative, sigScale);
+    add(sig.top_entity, sigScale);
   }
 
   // Sector level top entity
-  if (sectorIntel?.top_entity) add(sectorIntel.top_entity, "", 3);
+  if (sectorIntel?.top_entity) add(sectorIntel.top_entity, 3);
 
   // Ensure leaders and laggards appear even if not mentioned in current stories
   for (const asset of [...leaders, ...laggards]) {
     const key = asset.toUpperCase();
-    if (!map.has(key)) add(asset, "", 1);
+    if (!map.has(key)) add(asset, 1);
   }
 
   return Array.from(map.entries())
-    .map(([key, { originalName, mentions, headlines }]) => {
+    .map(([key, { originalName, mentions, report }]) => {
       const isTicker   = /^[A-Z]{1,6}(-[A-Z]+)?$/.test(key);
       const isKeyAsset = assetSet.has(key);
       const displayName = isKeyAsset
@@ -87,13 +94,14 @@ export function getInfluentialEntities(
         name:       displayName,
         isTicker,
         mentions:   finalScore,
-        headline:   headlines[0] ?? "",
+        headline:   report?.headline ?? "",
+        report,
         isKeyAsset,
         status,
       };
     })
     // Only show entities that have actual data weight, not ghost keyAssets
-    .filter(e => e.mentions > 2 || e.status !== "neutral")
+    .filter(e => !isSectorEntityLabel(e.name) && (e.mentions > 2 || e.status !== "neutral"))
     .sort((a, b) => {
       const rankA = a.status !== "neutral" ? 0 : a.mentions > 4 ? 1 : 2;
       const rankB = b.status !== "neutral" ? 0 : b.mentions > 4 ? 1 : 2;

@@ -1,3 +1,4 @@
+import { marketStories } from "./editorialSelection";
 import { directCompanies } from "./eventPresentation";
 // lib/marketLandscape.ts — "Today's Market Landscape" model (Law-10 Feed centerpiece).
 //
@@ -85,7 +86,7 @@ function actorOf(ev: MarketEvent): { id: string; label: string; kind: LandscapeN
 const MAX_PROTAGONISTS = 7;   // 7 spine + up to 7 protagonists = the 8-14 density band
 
 export function buildMarketLandscape(feed: FeedResponse | undefined): MarketLandscape {
-  const events = [...(feed?.events ?? [])].sort((a, b) => (b.editorial_score ?? 0) - (a.editorial_score ?? 0));
+  const events = marketStories(feed?.events ?? []);
 
   const spineNodes: LandscapeNode[] = SPINE.map((s, i) => ({
     id: s.id, label: s.label, kind: "market", spine: true, symbol: s.symbol,
