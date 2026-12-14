@@ -6,6 +6,7 @@
 
 import { useMemo } from "react";
 import Link from "next/link";
+import { sanitizeCopy } from "@/lib/utils";
 import { nextCheck } from "@/lib/reporting";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useFeed } from "@/hooks/useFeed";
@@ -67,7 +68,7 @@ export default function WorkstationPage() {
       <div className="mx-auto max-w-3xl px-5 pb-16 pt-8 sm:px-8">
         {origin && <aside className="mb-6 space-y-2 rounded-xl border border-edge p-4">
           <p className="text-xs uppercase tracking-wider text-ink-muted">Reporting behind your question</p>
-          <Link className="font-serif text-lg text-accent" href={`/event/${encodeURIComponent(origin.id)}`}>{origin.title} ↗</Link>
+          <Link className="font-serif text-lg text-accent" href={`/event/${encodeURIComponent(origin.id)}`}>{sanitizeCopy(origin.title)} ↗</Link>
           {nextCheck(origin) && <p className="text-sm text-ink-secondary">{nextCheck(origin)}</p>}
           <p className="text-xs text-ink-muted">The analysis below covers the broader theme.</p>
         </aside>}

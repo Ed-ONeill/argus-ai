@@ -12,7 +12,7 @@ import {
   Radio, ShieldAlert, Target, Shuffle, RefreshCw,
   Headphones, ArrowUpRight, Activity, Network, Building2, Sprout,
 } from "lucide-react";
-import { cn, formatRelativeAge } from "@/lib/utils";
+import { cn, formatRelativeAge, sanitizeCopy } from "@/lib/utils";
 import { TickerChip } from "@/components/common/TickerChip";
 import { SessionExpired } from "@/components/common/SessionExpired";
 import { useSeriesBatch } from "@/lib/platform/hooks/useSeriesBatch";
@@ -129,7 +129,7 @@ function StoryRow({ cluster, color }: { cluster: StoryCluster; color: string }) 
       />
       <div className="flex-1 min-w-0 space-y-1">
         <p className="text-[12px] font-medium text-ink leading-snug line-clamp-2 group-hover:text-accent transition-colors">
-          {item.title}
+          {sanitizeCopy(item.title)}
         </p>
         <div className="flex items-center gap-2">
           <span className="text-[10px] text-ink-muted">{item.source}</span>
@@ -305,7 +305,7 @@ function LiveDevelopmentsSection({ developments }: { developments: LiveDevelopme
           >
             ●
           </span>
-          <p className="text-[12px] text-ink-secondary leading-relaxed flex-1">{dev.text}</p>
+          <p className="text-[12px] text-ink-secondary leading-relaxed flex-1">{sanitizeCopy(dev.text)}</p>
           <span
             className="text-[7.5px] font-bold uppercase tracking-wide shrink-0 mt-[3px] opacity-50"
             style={{ color: DEV_TYPE_COLOR[dev.type] }}
@@ -1074,7 +1074,7 @@ export default function IndustryDetailPage() {
                 Top Story
               </span>
               <span className="text-[11px] font-medium text-white/50 group-hover:text-white/80 transition-colors truncate max-w-md leading-tight">
-                {topStoryTitle}
+                {sanitizeCopy(topStoryTitle)}
               </span>
               <ArrowUpRight size={10} className="text-white/25 group-hover:text-white/60 transition-colors shrink-0" />
             </a>
