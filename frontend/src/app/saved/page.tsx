@@ -14,6 +14,7 @@
  */
 
 import { useMemo } from "react";
+import { sanitizeCopy } from "@/lib/utils";
 import { ResearchReview } from "@/components/saved/ResearchReview";
 import { ResearchSyncStatus } from "@/components/saved/ResearchSyncStatus";
 import { motion } from "framer-motion";
@@ -341,8 +342,8 @@ function SavedContent() {
                 <div className="min-w-0 flex-1">
                   <p className="text-xs text-ink-muted">{item.source} · {item.category}</p>
                   {/^https?:\/\//i.test(item.url)
-                    ? <a className="font-serif text-lg hover:text-accent" href={item.url} target="_blank" rel="noopener noreferrer">{item.title} ↗</a>
-                    : <p>{item.title}</p>}
+                    ? <a className="font-serif text-lg hover:text-accent" href={item.url} target="_blank" rel="noopener noreferrer">{sanitizeCopy(item.title)} ↗</a>
+                    : <p>{sanitizeCopy(item.title)}</p>}
                 </div>
                 <SaveButton article={item} />
               </div>

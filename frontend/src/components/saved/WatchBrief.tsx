@@ -4,6 +4,7 @@ import { useContext, useState } from "react";
 import Link from "next/link";
 import type { FeedResponse } from "@/lib/types";
 import type { SavedItemVM } from "@/lib/savedIntel";
+import { sanitizeCopy } from "@/lib/utils";
 import { readReview } from "@/lib/researchReview";
 import { companyDirectory, tickerInfo } from "@/lib/tickerMetadata";
 import { nextCheck, organizations } from "@/lib/reporting";
@@ -87,7 +88,7 @@ export function WatchBrief({ feed, failed, items }: { feed?: FeedResponse; faile
           const doc = event.evidence?.find(r => added.includes(r.url)) ?? event.evidence?.[0];
           return <div key={event.id} className="space-y-1 py-1">
             <p className="text-xs text-ink-muted">{headline ? change : "Mention in supporting coverage"} · {when ? "Latest report " + new Date(when).toLocaleDateString() : "Date unavailable"}</p>
-            <Link className="block font-serif text-lg leading-snug hover:text-accent" href={"/event/" + encodeURIComponent(event.id)}>{event.title}</Link>
+            <Link className="block font-serif text-lg leading-snug hover:text-accent" href={"/event/" + encodeURIComponent(event.id)}>{sanitizeCopy(event.title)}</Link>
             {doc && /^https?:\/\//i.test(doc.url) && <a href={doc.url} target="_blank" rel="noopener noreferrer" className="text-xs text-accent">{doc.source} ↗</a>}
             {headline && nextCheck(event) && <p className="text-sm text-ink-secondary">{nextCheck(event)}</p>}
           </div>;

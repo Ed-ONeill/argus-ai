@@ -14,6 +14,7 @@ export function cn(...inputs: ClassValue[]) {
 export function sanitizeCopy<T extends string | null | undefined>(s: T): T {
   if (typeof s !== "string") return s;
   return (s as string)
+    .replace(/(?:<|&(?:amp;)?lt;)br\s*\/?(?:>|&(?:amp;)?gt;)/gi, " · ")
     .replace(/\s*—\s*/g, ", ")          // em dash -> comma
     .replace(/\s*–\s*/g, " - ")          // en dash -> spaced hyphen
     .replace(/^[\s,]+/, "")               // no leading comma/space from a leading dash

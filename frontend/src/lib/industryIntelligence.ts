@@ -5,8 +5,14 @@
  */
 
 import type { StoryCluster, IndustrySignal, SectorIntelligence, ThemeIntelligence } from "./types";
-import type { IndustryConfig } from "./industryConfig";
+import { INDUSTRIES, type IndustryConfig } from "./industryConfig";
+import { sanitizeCopy } from "./utils";
+
 import { isSectorEntityLabel } from "./intelligenceGraphAdapters";
+
+// Leadership rows can uppercase the industry name. Filter at the shared
+// insertion point, including signal-only and leader/laggard candidates.
+const industryLabels = new Set(INDUSTRIES.flatMap(i => [i.name, i.sector]).map(s => s.trim().toUpperCase()));
 
 // ── 1. Influential Entity Intelligence ───────────────────────────────────────
 
@@ -35,7 +41,7 @@ export function getInfluentialEntities(
   const map = new Map<string, { originalName: string; mentions: number; report?: EntitySignal["report"] }>();
 
   function add(name: string, weight: number) {
-    if (!name || name.trim().length < 2) return;
+    if (!name || name.trim().length < 2 || industryLabels.has(name.trim().toUpperCase()) || isSectorEntityLabel(name)) return;
     const key = name.toUpperCase();
     if (!map.has(key)) map.set(key, { originalName: name, mentions: 0 });
     const e = map.get(key)!;
@@ -49,12 +55,11 @@ export function getInfluentialEntities(
     const clScale = 1 + Math.floor(cl.cluster_score / 25); // 1–5 scaling factor
     const isKey   = p.affected_entities.some(e => assetSet.has(e.toUpperCase()));
     for (const entity of p.affected_entities) {
-      if (isSectorEntityLabel(entity)) continue;
       const linked = /^https?:\/\/[^\s]+$/i.test(p.url) && !!p.title?.trim();
       const record = add(entity, isKey ? clScale * 2 : clScale);
       if (record && linked && !record.report) {
         const date = p.published_ts;
-        record.report = { headline: p.title.trim(), url: p.url, source: p.source, date: date && Number.isFinite(Date.parse(date)) ? new Date(date).toISOString().slice(0, 10) : null };
+        record.report = { headline: sanitizeCopy(p.title), url: p.url, source: p.source, date: date && Number.isFinite(Date.parse(date)) ? new Date(date).toISOString().slice(0, 10) : null };
       }
     }
   }
@@ -101,7 +106,7 @@ export function getInfluentialEntities(
       };
     })
     // Only show entities that have actual data weight, not ghost keyAssets
-    .filter(e => !isSectorEntityLabel(e.name) && (e.mentions > 2 || e.status !== "neutral"))
+    .filter(e => e.mentions > 2 || e.status !== "neutral")
     .sort((a, b) => {
       const rankA = a.status !== "neutral" ? 0 : a.mentions > 4 ? 1 : 2;
       const rankB = b.status !== "neutral" ? 0 : b.mentions > 4 ? 1 : 2;

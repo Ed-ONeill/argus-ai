@@ -60,6 +60,25 @@ describe("IQ1 executive briefing", () => {
     expect(result[0]).toMatchObject({ headline, report: { url: report.url, date: "2026-12-14", source: "Wire" } });
     if (/licenses/.test(headline)) expect(nextCheck({ ...base, title: headline })).toContain("licensing authority");
   });
+  it("treats the production Nvidia policy request as an unresolved licensing decision on every surface", () => {
+    const title = "Senators push for an immediate halt of Nvidia AI chip sales to China and Southeast Asia";
+    const event = { ...base, title, event_type: "market_event" as const, companies_direct: ["NVDA"] };
+    expect(nextCheck(event)).toContain("Has the licensing authority acted?");
+    expect(buildTopStories(feed([event]))[0].check).toBe(nextCheck(event));
+    expect(nextCheck({ ...event, title: "Nvidia reports quarterly sales growth" })).toContain("guidance");
+  });
+  it.each(["Sales of existing homes fall", "Music licensing talks", "A conversation on the IPO pipeline", "Credit investors discuss concentration", "Nvidia CEO speaks to Congress"])("avoids a question on weak signals alone for %s", title => {
+    expect(nextCheck({ ...base, event_type: "policy", title })).toBeNull();
+  });
+  it.each(["<br>", "&lt;br&gt;", "&amp;lt;br /&amp;gt;"])("cleans filing breaks %s and excludes uppercase sector labels from company rows", br => {
+    const f = feed();
+    const title = "AVGO 8-K" + br + "Item 8.01";
+    Object.assign(f.clusters[0].primary, { title, affected_entities: ["AVGO", "SEMICONDUCTORS"] });
+    const entities = getInfluentialEntities({ keyAssets: ["AVGO"] } as IndustryConfig, f.clusters, [], null, ["SEMICONDUCTORS"], []);
+    expect(entities.map(e => e.name)).toEqual(["AVGO"]);
+    expect(entities[0].headline).toBe("AVGO 8-K · Item 8.01");
+    expect(f.clusters[0].primary.title).toBe(title);
+  });
   it("keeps thin support separate from active contradictions", () => {
     const p = { evidence: { data: { supporting: [{ pages: ["Markets"] }] } }, risks: { data: { weakening: [], contradictions: [{ kind: "low_diversity", detail: "one surface" }] } }, evolution: { status: "unavailable" } } as unknown as IntelligenceProfile;
     expect(buildSupport(p)?.level).toBe("Thin");

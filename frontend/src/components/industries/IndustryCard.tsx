@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { TrendingUp, TrendingDown, Minus, AlertTriangle, ArrowUpRight } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, sanitizeCopy } from "@/lib/utils";
 import { industryIcon } from "./industryIdentity";
 import type { IndustryConfig } from "@/lib/industryConfig";
 import type { SectorIntelligence, IndustrySignal } from "@/lib/types";
@@ -34,7 +34,7 @@ interface IndustryCardProps {
 export function IndustryCard({ industry, sectorData, industrySignal, topTheme, themeSignal, index }: IndustryCardProps) {
   // RC2-F1: every honesty decision lives in the view model. The card renders it.
   const v = buildIndustryCardView({ industry, sectorData, industrySignal, topTheme, themeSignal });
-  const detail = !v.hasIntelligence ? v.intelligenceText : industrySignal?.top_story_title ||
+  const detail = !v.hasIntelligence ? v.intelligenceText : sanitizeCopy(industrySignal?.top_story_title) ||
     (topTheme ? `Related theme · ${topTheme}` : v.storyLabel);
 
   const sc    = v.sentiment ? SENTIMENT[v.sentiment] : null;
