@@ -4,6 +4,7 @@ No alternate endpoints, browser impersonation, or authentication are used.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import re
@@ -40,17 +41,21 @@ def _retry_seconds(value: str | None, default: int = 300) -> float:
     return max(60, min(seconds, MAX_RETRY_SECONDS))
 
 
+def feed_client(timeout_seconds: float) -> httpx.Client:
+    return httpx.Client(timeout=timeout_seconds, follow_redirects=True, max_redirects=3)
+
+
 def read_feed(url: str, *, user_agent: str = "Argus-AI/1.0",
-              timeout_seconds: float = TIMEOUT_SECONDS):
+              timeout_seconds: float = TIMEOUT_SECONDS, client: httpx.Client | None = None):
     if timeout_seconds <= 0:
         raise ValueError("Feed timeout must be positive")
     started = time.monotonic()
     chunks: list[bytes] = []
     size = 0
     try:
-        with httpx.Client(timeout=timeout_seconds, follow_redirects=True,
-                          max_redirects=3) as client:
-            with client.stream("GET", url, headers={
+        # Only close clients we own. A pooled request still gets its own deadline.
+        with (nullcontext(client) if client is not None else feed_client(timeout_seconds)) as session:
+            with session.stream("GET", url, timeout=timeout_seconds, headers={
                 "User-Agent": user_agent,
                 "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9",
             }) as response:

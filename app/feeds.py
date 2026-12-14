@@ -21,12 +21,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FutureTimeoutError
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from threading import Lock
 
 # RC2-A: the ONE canonical entity resolver. Market Events already resolved
 # companies through app.companies; ingestion now uses the same authority so the
 # product has a single definition of "this token is a company".
 from app.companies import resolve_entities
-from app.rss_transport import FeedFetchError, read_feed
+from app.rss_transport import FeedFetchError, feed_client, read_feed
 
 log = logging.getLogger(__name__)
 
@@ -1630,6 +1631,56 @@ def _dedup_items_legacy(items: list[FeedItem]) -> list[FeedItem]:
 _SEC_BATCH_BUDGET_SECONDS = 20.0
 _SEC_REQUEST_TIMEOUT_SECONDS = 4.0
 _SEC_REQUEST_INTERVAL_SECONDS = 0.11
+# Three workers can cover twelve four-second reads in four waves.
+# All starts share the same pacing and deadline.
+_SEC_MAX_IN_FLIGHT = 3
+
+
+@dataclass
+class _SecCheck:
+    index: int
+    ticker: str
+    url: str
+    status: str = "deferred"
+    items: list[FeedItem] = field(default_factory=list)
+    completed_at: float = 0.0
+    error: str | None = None
+    retry_at: float | None = None
+
+
+def _sec_filing_items(ticker: str, entries: list) -> list[FeedItem]:
+    items: list[FeedItem] = []
+    for entry in entries:
+        summary = str(entry.get("summary", "") or "")
+        parsed  = _SEC_ITEM_RE.findall(summary)
+        material = [
+            (code, desc.strip())
+            for code, desc in parsed
+            if code in _SEC_MATERIAL_8K_ITEMS
+        ]
+        if not material:
+            continue   # routine filing (vote results, exhibits-only, etc.)
+
+        lead_code, lead_desc = material[0]
+        event   = lead_desc if len(lead_desc) >= 5 else _SEC_MATERIAL_8K_ITEMS[lead_code]
+        pub_dt  = _parse_published_dt(entry)
+        snippet = (
+            f"SEC 8-K filing by {ticker}: "
+            + "; ".join(f"Item {c} {_SEC_MATERIAL_8K_ITEMS[c]}" for c, _ in material[:3])
+        )
+        items.append(FeedItem(
+            title             = f"{ticker} 8-K — {event}",
+            url               = entry.get("link", ""),
+            source            = "SEC Filings",
+            category          = "Company",
+            published_dt      = pub_dt,
+            published         = format_age(pub_dt),
+            snippet           = snippet[:_MAX_SNIPPET],
+            affected_entities = [ticker],
+        ))
+        if len(items) >= _SEC_MAX_PER_CO:
+            break
+    return items
 
 
 class FeedManager:
@@ -1640,6 +1691,7 @@ class FeedManager:
         self._cache: dict[str, tuple[float, list[FeedItem]]] = {}
         self._retry_after: dict[str, tuple[float, str]] = {}
         self._sec_cursor = 0
+        self._sec_batch_lock = Lock()
         self._sec_next_request_at = 0.0
         self.fetch_errors:   dict[str, str] = {}  # source → error msg, cleared each call
         self.promo_excluded: int            = 0   # items hard-excluded per fetch_all call
@@ -1858,92 +1910,108 @@ class FeedManager:
             )
             self.fetch_errors["SEC:config"] = "ARGUS_SEC_CONTACT not set"
             return []
-        out: list[FeedItem] = []
-        issuers = list(_SEC_WATCHLIST.items())
         deadline = time.monotonic() + _SEC_BATCH_BUDGET_SECONDS
-        start = self._sec_cursor
+        # Concurrent refreshes must not open independent pools or bypass pacing.
+        with self._sec_batch_lock:
+            return self._sec_batch(ua, force_refresh, deadline)
+
+    def _sec_batch(self, ua: str, force_refresh: bool, deadline: float) -> list[FeedItem]:
+        issuers = list(_SEC_WATCHLIST.items())
+        checks: list[_SecCheck] = []
+        pending: list[_SecCheck] = []
         for offset in range(len(issuers)):
-            index = (start + offset) % len(issuers)
+            index = (self._sec_cursor + offset) % len(issuers)
             ticker, cik = issuers[index]
             url = _SEC_8K_ATOM_URL.format(cik=cik)
-            error_key = f"SEC:{ticker}"
-            now = time.time()
+            check = _SecCheck(index, ticker, url)
+            checks.append(check)
             retry = self._retry_after.get(url)
             if retry and time.monotonic() < retry[0]:
-                self.fetch_errors[error_key] = retry[1]
-                out.extend(self._cache.get(url, (0, []))[1])
-                continue
-            if not force_refresh and url in self._cache:
-                ts, cached = self._cache[url]
-                if now - ts < self._ttl:
-                    out.extend(cached)
-                    continue
-            # Stop starting requests once the batch budget is consumed. An
-            # in-flight HTTP operation may finish after it (per-operation timeout).
-            remaining = deadline - time.monotonic()
-            wait = max(0.0, self._sec_next_request_at - time.monotonic())
-            if remaining <= wait:
-                self.fetch_errors[error_key] = "SEC batch time budget exhausted"
-                out.extend(self._cache.get(url, (0, []))[1])
-                continue
-            if wait:
-                time.sleep(wait)
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                self.fetch_errors[error_key] = "SEC batch time budget exhausted"
-                out.extend(self._cache.get(url, (0, []))[1])
-                continue
-            # Resume after the last attempted issuer, not always at the start;
-            # slow publishers cannot starve the tail of the watchlist.
-            self._sec_cursor = (index + 1) % len(issuers)
-            self._sec_next_request_at = time.monotonic() + _SEC_REQUEST_INTERVAL_SECONDS
-            try:
-                feed = read_feed(url, user_agent=ua,
-                                 timeout_seconds=min(_SEC_REQUEST_TIMEOUT_SECONDS, remaining))
-                items: list[FeedItem] = []
-                for entry in feed.entries:
-                    summary = str(entry.get("summary", "") or "")
-                    parsed  = _SEC_ITEM_RE.findall(summary)
-                    material = [
-                        (code, desc.strip())
-                        for code, desc in parsed
-                        if code in _SEC_MATERIAL_8K_ITEMS
-                    ]
-                    if not material:
-                        continue   # routine filing (vote results, exhibits-only, etc.)
+                check.status, check.error = "backoff", retry[1]
+            elif not force_refresh and url in self._cache and time.time() - self._cache[url][0] < self._ttl:
+                check.status = "cached"
+            else:
+                pending.append(check)
 
-                    lead_code, lead_desc = material[0]
-                    event   = lead_desc if len(lead_desc) >= 5 else _SEC_MATERIAL_8K_ITEMS[lead_code]
-                    pub_dt  = _parse_published_dt(entry)
-                    snippet = (
-                        f"SEC 8-K filing by {ticker}: "
-                        + "; ".join(f"Item {c} {_SEC_MATERIAL_8K_ITEMS[c]}" for c, _ in material[:3])
-                    )
-                    items.append(FeedItem(
-                        title             = f"{ticker} 8-K — {event}",
-                        url               = entry.get("link", ""),
-                        source            = "SEC Filings",
-                        category          = "Company",
-                        published_dt      = pub_dt,
-                        published         = format_age(pub_dt),
-                        snippet           = snippet[:_MAX_SNIPPET],
-                        affected_entities = [ticker],
-                    ))
-                    if len(items) >= _SEC_MAX_PER_CO:
-                        break
-                self._cache[url] = (now, items)
-                self._retry_after.pop(url, None)
-                self.fetch_errors.pop(error_key, None)
-                out.extend(items)
-                log.debug("SEC watchlist [%s]: %d material 8-K(s)", ticker, len(items))
+        if pending and time.monotonic() < deadline:
+            try:
+                self._download_sec(pending, ua, deadline, len(issuers))
             except Exception as exc:
-                msg = str(exc) if isinstance(exc, FeedFetchError) else type(exc).__name__
-                self.fetch_errors[error_key] = msg
-                if isinstance(exc, FeedFetchError):
-                    self._retry_after[url] = (time.monotonic() + exc.retry_seconds, msg)
-                if url in self._cache:
-                    out.extend(self._cache[url][1])
+                # A shared client/pool startup failure must not discard cached evidence.
+                log.warning("SEC transport unavailable (%s)", type(exc).__name__)
+                for check in pending:
+                    if check.status == "deferred":
+                        check.status, check.error = "failed", type(exc).__name__
+
+        # Publish in watchlist order, never completion order. Failed and deferred
+        # checks can use the last successful result but cannot reset its age.
+        out: list[FeedItem] = []
+        coverage = []
+        for check in checks:
+            url = check.url
+            key = f"SEC:{check.ticker}"
+            if check.status == "deferred":
+                check.error = "SEC batch time budget exhausted"
+            if check.error is not None:
+                self.fetch_errors[key] = check.error
+                if check.retry_at is not None:
+                    self._retry_after[url] = (check.retry_at, check.error)
+            else:
+                self.fetch_errors.pop(key, None)
+                if check.status != "cached":
+                    self._cache[url] = (check.completed_at, check.items)
+                    self._retry_after.pop(url, None)
+
+            cached = self._cache.get(url)
+            age = "none"
+            if cached is not None:
+                out.extend(cached[1])
+                age = f"{max(0, int(time.time() - cached[0]))}s"
+            coverage.append(f"{check.ticker}={check.status}(last_success_age={age})")
+        log.info("SEC watchlist coverage %s", " ".join(coverage))
         return out
+
+    def _download_sec(self, pending: list[_SecCheck], ua: str, deadline: float, count: int) -> None:
+        queue = iter(pending)
+        start_lock = Lock()
+
+        def worker() -> None:
+            while True:
+                # Claim issuers in rotation order, right before starting I/O.
+                # Time waiting for a slot counts against the batch budget.
+                with start_lock:
+                    check = next(queue, None)
+                    if check is None:
+                        return
+                    now = time.monotonic()
+                    if self._sec_next_request_at >= deadline:
+                        return
+                    while now < self._sec_next_request_at:
+                        time.sleep(self._sec_next_request_at - now)
+                        now = time.monotonic()
+                    if now >= deadline:
+                        return
+                    self._sec_cursor = (check.index + 1) % count
+                    self._sec_next_request_at = now + _SEC_REQUEST_INTERVAL_SECONDS
+                    timeout = min(_SEC_REQUEST_TIMEOUT_SECONDS, deadline - now)
+                try:
+                    feed = read_feed(check.url, user_agent=ua, timeout_seconds=timeout, client=client)
+                    check.items = _sec_filing_items(check.ticker, feed.entries)
+                    check.completed_at = time.time()
+                    check.status = "fetched" if check.items else "empty"
+                except Exception as exc:
+                    check.status = "failed"
+                    check.error = str(exc) if isinstance(exc, FeedFetchError) else type(exc).__name__
+                    if isinstance(exc, FeedFetchError):
+                        check.retry_at = time.monotonic() + exc.retry_seconds
+
+        # A running HTTP operation can finish after the start deadline. Join all
+        # workers before closing the shared client or publishing any results.
+        workers = min(_SEC_MAX_IN_FLIGHT, len(pending))
+        with feed_client(_SEC_REQUEST_TIMEOUT_SECONDS) as client, ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(worker) for _ in range(workers)]
+            for future in futures:
+                future.result()
 
     # ── Internal ──────────────────────────────────────────────────────────────
 
