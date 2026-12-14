@@ -3,6 +3,13 @@ import type { PriceSeries } from "./platform/types/prices";
 import { toDisplayPoints } from "./platform/chart/geometry";
 
 export const ETF_LOOKBACK_DAYS = 120;
+
+// A daily observation must share its request/cache key across the Brief and Feed.
+export function etfWindowStart(today = new Date()): string {
+  const date = new Date(today);
+  date.setUTCDate(date.getUTCDate() - ETF_LOOKBACK_DAYS);
+  return date.toISOString().slice(0, 10);
+}
 export interface AssetMove { label: string; pct: number | null; asOf?: string | null; stale?: boolean; }
 export interface ETFObservation extends AssetMove { close: number; asOf: string; }
 export interface MarketBriefInput {

@@ -4,13 +4,9 @@
 
 import { useMemo } from "react";
 import { useSeries } from "@/lib/platform/hooks/useSeries";
-import { buildMarketBrief, etfObservation, ETF_LOOKBACK_DAYS } from "@/lib/marketBrief";
+import { buildMarketBrief, etfObservation, etfWindowStart } from "@/lib/marketBrief";
 export function MarketSummary({ sessionLabel, live }: { sessionLabel: string | null; live: boolean }) {
-  const from = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - ETF_LOOKBACK_DAYS);
-    return d.toISOString().slice(0, 10);
-  }, []);
+  const from = etfWindowStart();
 
   // Shares React Query cache with Market Pulse (same symbols) — no extra network.
   const spy = useSeries("SPY", { from });

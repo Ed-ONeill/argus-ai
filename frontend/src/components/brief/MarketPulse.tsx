@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { ArgusChart } from "@/lib/platform/chart";
 import { useSeries } from "@/lib/platform/hooks/useSeries";
 import { cn } from "@/lib/utils";
-import { etfObservation, ETF_LOOKBACK_DAYS } from "@/lib/marketBrief";
+import { etfObservation, etfWindowStart } from "@/lib/marketBrief";
 
 const ASSETS = [
   { symbol: "SPY", label: "S&P 500 proxy" },
@@ -40,11 +40,7 @@ function PulseCell({ symbol, label, from }: { symbol: string; label: string; fro
 }
 
 export function MarketPulse() {
-  const from = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - ETF_LOOKBACK_DAYS);
-    return d.toISOString().slice(0, 10);
-  }, []);
+  const from = etfWindowStart();
   return (
     <section aria-label="ETF reference prices">
       <p className="mb-2 text-[10px] text-ink-faint">ETF references · end-of-day data. Prices are ETF shares, not index levels, spot prices or Treasury yields.</p>

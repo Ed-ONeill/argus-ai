@@ -11,13 +11,12 @@
 
 import { useMemo, type CSSProperties } from "react";
 import { useSeries } from "@/lib/platform/hooks/useSeries";
-import { etfObservation } from "@/lib/marketBrief";
+import { etfObservation, etfWindowStart } from "@/lib/marketBrief";
 import { cn } from "@/lib/utils";
 import { buildMarketLandscape, type LandscapeNode } from "@/lib/marketLandscape";
 import type { FeedResponse } from "@/lib/types";
 
 const HEIGHT = 300;
-const LOOKBACK_DAYS = 30;
 
 function nodeStyle(node: LandscapeNode): CSSProperties {
   return { position: "absolute", left: `${node.x}%`, top: `${node.y}%`, transform: "translate(-50%, -50%)" };
@@ -74,11 +73,7 @@ export function MarketLandscape({ feed, activeId, onFocus }: {
 }) {
   const model = useMemo(() => buildMarketLandscape(feed), [feed]);
   const nodeById = useMemo(() => new Map(model.nodes.map((n) => [n.id, n])), [model]);
-  const from = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - LOOKBACK_DAYS);
-    return d.toISOString().slice(0, 10);
-  }, []);
+  const from = etfWindowStart();
 
   return (
     <div className="discovery-panel overflow-hidden p-4 sm:p-6">
