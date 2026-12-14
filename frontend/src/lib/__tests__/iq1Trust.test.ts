@@ -23,7 +23,7 @@ const article = { ...report, id: "a", snippet: "Google and Meta are partners.", 
 const base = { title, id: "e", uid: "stable", event_type: "earnings", evidence: [report], companies_direct: ["ORCL"],
   source_count: 1, theme_ids: [], editorial_score: 8, industries: [], companies: ["ORCL"] } as unknown as MarketEvent;
 function feed(events: MarketEvent[] = [base]) {
-  return { events, items: [article], clusters: [{ id: "e", primary: article, related: [], cluster_score: 55 }], generated_at: report.published } as unknown as FeedResponse;
+  return { events, items: [{ ...article }], clusters: [{ id: "e", primary: { ...article }, related: [], cluster_score: 55 }], generated_at: report.published } as unknown as FeedResponse;
 }
 
 describe("IQ1 executive briefing", () => {
