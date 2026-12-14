@@ -360,7 +360,7 @@ export function buildCompanyDossier(ticker: string, feed: FeedResponse | null): 
   const record: AttributedEvent[] = [];
   const related: AttributedEvent[] = [];
   for (const e of feed.events ?? []) {
-    if (!(e.companies ?? []).includes(T)) continue;   // engine association is the gate
+    if (!e.companies_direct?.includes(T) && !e.companies?.includes(T)) continue;
     const attributed = classifyAttribution(e, ctx);
     if (!attributed) continue;                        // too weak to include
     (attributed.attribution === "direct" ? record : related).push(attributed);

@@ -16,6 +16,7 @@ export interface TickerInfo {
 
 const TICKER_META: Record<string, TickerInfo> = {
   // ── Technology / Software ──
+  IBM: { name: "International Business Machines", sector: "Technology", exchange: "NYSE" },
   MSFT: { name: "Microsoft Corporation", sector: "Technology", exchange: "NASDAQ" },
   AAPL: { name: "Apple Inc.", sector: "Technology", exchange: "NASDAQ" },
   ORCL: { name: "Oracle Corporation", sector: "Technology", exchange: "NYSE" },
@@ -165,11 +166,15 @@ export function tickerInfo(t: string): TickerInfo | null {
   return TICKER_META[t.toUpperCase()] ?? null;
 }
 
+export function companyDirectory() {
+  return Object.entries(TICKER_META).map(([symbol, info]) => ({ symbol, name: info.name }));
+}
+
 // Distinctive company-name keyword → ticker, for extracting mentioned companies
 // from free text (podcast titles/descriptions). Generic first words (Bank, Global,
 // American…) are excluded so only distinctive names match; tickers cover the rest.
 const NAME_STOP = new Set([
-  "first", "general", "american", "global", "united", "national", "capital",
+  "international", "first", "general", "american", "global", "united", "national", "capital",
   "energy", "southern", "realty", "simon", "public", "group", "the", "bank",
   "corp", "corporation", "advanced", "intercontinental",
 ]);

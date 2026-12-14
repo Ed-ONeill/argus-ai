@@ -25,7 +25,7 @@ export interface EvidenceStory {
   headline: string;
   whenISO: string | null;
   docs: EvidenceDoc[];
-  sourceCount: number;     // distinct independent outlets actually shown
+  sourceCount: number;     // displayed label count, or article count for cluster fallback
   state: TrustState;
   stateLabel: string;      // editorial, never a score
 }
@@ -72,7 +72,7 @@ function firstSentence(text: string): string {
   return (m ? m[0] : clean).trim();
 }
 
-// Resolve a focused theme/sector/driver/company context to its live theme (enrichment only).
+// Resolve a focused theme/sector/driver context to its live theme (enrichment only).
 function resolveTheme(ctx: IntelContext, themes: ThemeIntelligence[]): ThemeIntelligence | null {
   const byConf = (a: ThemeIntelligence, b: ThemeIntelligence): number => (b.confidence ?? 0) - (a.confidence ?? 0);
   const name = lc(ctx.label);
@@ -82,8 +82,6 @@ function resolveTheme(ctx: IntelContext, themes: ThemeIntelligence[]): ThemeInte
     return themes.filter((t) => (t.related_industries ?? []).some((s) => lc(s) === name)).sort(byConf)[0] ?? null;
   if (ctx.kind === "driver")
     return themes.filter((t) => (t.related_macro_factors ?? []).some((m) => lc(m) === name)).sort(byConf)[0] ?? null;
-  if (ctx.kind === "company" || ctx.kind === "etf")
-    return themes.filter((t) => (t.related_assets ?? []).map(up).includes(up(ctx.id))).sort(byConf)[0] ?? null;
   return null;
 }
 
@@ -92,21 +90,22 @@ interface Matches { events: MarketEvent[]; clusters: StoryCluster[]; deals: MADe
 
 function matchSets(input: DrawerInputs): Matches {
   const { context: ctx, events, clusters, deals, episodes, themes } = input;
-  const theme = resolveTheme(ctx, themes);
   const ticker = ctx.kind === "company" || ctx.kind === "etf" ? up(ctx.id) : null;
+  // An associated theme is context, never company reporting.
+  const theme = ticker ? null : resolveTheme(ctx, themes);
   const themeId = theme?.id ?? null;
   const clusterIds = new Set(theme?.contributing_cluster_ids ?? []);
   const sectorName = ctx.kind === "sector" ? lc(ctx.label) : null;
 
   const namesUp = (arr?: string[]): string[] => (arr ?? []).map(up);
   const eventHit = (e: MarketEvent): boolean =>
-    (!!ticker && (namesUp(e.companies_direct).includes(ticker) || namesUp(e.companies).includes(ticker))) ||
+    (!!ticker && namesUp(e.companies_direct).includes(ticker)) ||
     (!!themeId && (e.theme_ids ?? []).includes(themeId)) ||
     clusterIds.has(e.id) ||
     (!!sectorName && (e.industries ?? []).some((i) => lc(i) === sectorName));
 
   const matchedEvents = events.filter(eventHit);
-  const eventIds = new Set(matchedEvents.map((e) => e.id));
+  const eventIds = new Set((ticker ? events : matchedEvents).flatMap(e => [e.id, ...(e.merged_event_ids ?? [])]));
 
   const clusterHit = (c: StoryCluster): boolean =>
     (clusterIds.has(c.id) || (!!ticker && namesUp(c.primary.affected_entities).includes(ticker))) && !eventIds.has(c.id);
@@ -159,12 +158,17 @@ export function buildReferencedIn(m: Matches): ReferencedIn | null {
   return events + ref.stories + earnings + ref.deals > 0 ? ref : null;
 }
 
+function published(value?: string | null): string | null {
+  return value && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value) && Number.isFinite(Date.parse(value)) ? value : null;
+}
+const timestamp = (value: string | null) => value ? Date.parse(value) : -Infinity;
+
 function docsFromEvidence(evidence: EventEvidence[]): EvidenceDoc[] {
   const seen = new Set<string>();
   const docs = evidence
     .filter((e) => e.url && !seen.has(e.url) && seen.add(e.url))
-    .map((e) => ({ outlet: e.source, title: sanitizeCopy(e.title) ?? e.title, url: e.url, dateISO: e.published, kind: EV_KIND[e.kind] }));
-  return docs.sort((a, b) => (KIND_RANK[a.kind] - KIND_RANK[b.kind]) || (b.dateISO ?? "").localeCompare(a.dateISO ?? "")).slice(0, 6);
+    .map((e) => ({ outlet: e.source, title: sanitizeCopy(e.title) ?? e.title, url: e.url, dateISO: published(e.published), kind: EV_KIND[e.kind] }));
+  return docs.sort((a, b) => (KIND_RANK[a.kind] - KIND_RANK[b.kind]) || (timestamp(b.dateISO) - timestamp(a.dateISO))).slice(0, 6);
 }
 
 function editorialState(docs: EvidenceDoc[], developing: boolean): { state: TrustState; stateLabel: string } {
@@ -198,36 +202,36 @@ export function buildEvidenceStories(m: Matches): EvidenceStory[] {
   for (const e of m.events) {
     const docs = docsFromEvidence(e.evidence ?? []);
     if (docs.length === 0) continue;
-    const when = docs[0].dateISO ?? e.last_updated ?? e.first_seen ?? null;
+    const when = (e.evidence ?? []).filter(r => r.url).map(r => published(r.published)).sort((a, b) => timestamp(b) - timestamp(a))[0] ?? null;
     stories.push({ id: e.id, headline: sanitizeCopy(e.title) ?? e.title, whenISO: when, docs, sourceCount: outletsOf(docs), ...editorialState(docs, !!e.developing) });
   }
   for (const c of m.clusters) {
     const p = c.primary;
     if (!p?.url) continue;
-    const docs: EvidenceDoc[] = [{ outlet: p.source, title: sanitizeCopy(p.title) ?? p.title, url: p.url, dateISO: p.published ?? null, kind: "news" }];
+    const docs: EvidenceDoc[] = [{ outlet: p.source, title: sanitizeCopy(p.title) ?? p.title, url: p.url, dateISO: published(p.published_ts ?? p.published), kind: "news" }];
     // A cluster with many articles is corroborated even though we surface the lead source.
     const state = c.story_count >= 2
       ? { state: "corroborated" as TrustState, stateLabel: `${c.story_count} reports` }
       : { state: "single" as TrustState, stateLabel: "Single report" };
-    stories.push({ id: c.id, headline: sanitizeCopy(p.title) ?? p.title, whenISO: p.published ?? null, docs, sourceCount: Math.max(1, c.story_count), ...state });
+    stories.push({ id: c.id, headline: sanitizeCopy(p.title) ?? p.title, whenISO: published(p.published_ts ?? p.published), docs, sourceCount: Math.max(1, c.story_count), ...state });
   }
   for (const d of m.deals) {
     if (!d.url) continue;
-    stories.push({ id: d.id, headline: sanitizeCopy(d.title) ?? d.title, whenISO: d.published ?? null,
-      docs: [{ outlet: d.source, title: sanitizeCopy(d.title) ?? d.title, url: d.url, dateISO: d.published ?? null, kind: "deal" }],
+    stories.push({ id: d.id, headline: sanitizeCopy(d.title) ?? d.title, whenISO: published(d.published),
+      docs: [{ outlet: d.source, title: sanitizeCopy(d.title) ?? d.title, url: d.url, dateISO: published(d.published), kind: "deal" }],
       sourceCount: 1, state: "single", stateLabel: "Single source" });
   }
   for (const ep of m.episodes) {
     const url = ep.external_url;
     if (!url) continue;
-    stories.push({ id: ep.id, headline: sanitizeCopy(ep.title) ?? ep.title, whenISO: ep.published_at ?? null,
-      docs: [{ outlet: ep.show_name || ep.publisher, title: sanitizeCopy(ep.title) ?? ep.title, url, dateISO: ep.published_at ?? null, kind: "conversation" }],
+    stories.push({ id: ep.id, headline: sanitizeCopy(ep.title) ?? ep.title, whenISO: published(ep.published_at),
+      docs: [{ outlet: ep.show_name || ep.publisher, title: sanitizeCopy(ep.title) ?? ep.title, url, dateISO: published(ep.published_at), kind: "conversation" }],
       sourceCount: 1, state: "single", stateLabel: "Single source" });
   }
 
   // Per the editorial ordering policy above: reverse-chronological, ties broken by strength.
   return stories
-    .sort((a, b) => (b.whenISO ?? "").localeCompare(a.whenISO ?? "") || (STATE_RANK[a.state] - STATE_RANK[b.state]))
+    .sort((a, b) => (timestamp(b.whenISO) - timestamp(a.whenISO)) || (STATE_RANK[a.state] - STATE_RANK[b.state]))
     .slice(0, STORY_CAP);
 }
 

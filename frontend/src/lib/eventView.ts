@@ -18,6 +18,7 @@ import { sectionData, type XCounter } from "./intel/dossier";
 import type { Explanation, EventEvidence as RawEventEvidence, FeedResponse, MarketEvent, ThemeIntelligence, TransmissionHop } from "./types";
 import { sanitizeCopy } from "./utils";
 import { directCompanies, latestReportTime } from "./eventPresentation";
+import { representativeInstrument } from "./adaptiveHero";
 import { eventSubjectTicker } from "./eventSubject";
 
 type EventEvidenceKind = RawEventEvidence["kind"];
@@ -94,20 +95,9 @@ function companyTicker(ev: MarketEvent): string | null {
   return eventSubjectTicker(ev);
 }
 // Representative proxies for market/mechanism events (labeled, deterministic).
-const REP: [RegExp, string, string][] = [
-  [/\bcpi\b|\binflation\b|\bpce\b/i, "TLT", "Treasuries"],
-  [/treasur|\byields?\b|federal reserve|\bfed\b|\bfomc\b|rate cut|rate hike|\brates?\b/i, "TLT", "Treasuries"],
-  [/\bcrude\b|\boil\b|\bbrent\b|\bopec\b/i, "USO", "Oil"],
-  [/\bgold\b/i, "GLD", "Gold"],
-  [/\bdollar\b|\bdxy\b/i, "UUP", "the Dollar"],
-  [/bitcoin|crypto|\bbtc\b/i, "IBIT", "Bitcoin"],
-  [/nasdaq|\btech\b/i, "QQQ", "the Nasdaq"],
-  [/s&p|\bmarket\b|\bstocks?\b|equit/i, "SPY", "the S&P 500"],
-];
-function repProxy(ev: MarketEvent): { symbol: string; of: string } | null {
-  const hay = `${ev.title} ${(ev.industries ?? []).join(" ")}`;
-  for (const [re, symbol, of] of REP) if (re.test(hay)) return { symbol, of };
-  return null;
+function repProxy(ev: MarketEvent) {
+  const instrument = representativeInstrument(ev);
+  return instrument?.representativeOf ? { symbol: instrument.symbol, of: instrument.representativeOf } : null;
 }
 const priceChart = (prominence: VizProminence, symbol: string, of?: string): PriceChartViz =>
   ({ kind: "price-chart", prominence, symbol, exchange: "US", representative: of != null, ...(of != null ? { representativeOf: of } : {}) });
@@ -117,13 +107,13 @@ const priceChart = (prominence: VizProminence, symbol: string, of?: string): Pri
 // when one clearly resolves. Not the frozen PX3.1 HeroMode set.
 function resolveSurfaceVisualization(ev: MarketEvent): SurfaceVisualization {
   const t = ev.event_type;
-  if (t === "earnings" || t === "single_name" || t === "ma") {
+  if (t === "earnings" || t === "single_name" || t === "ma" || t === "price_echo") {
     const sym = companyTicker(ev);
     return sym ? priceChart("dominant", sym) : { kind: "none" };
   }
-  if (t === "market_event" || t === "price_echo") {
-    const rep = repProxy(ev) ?? { symbol: "SPY", of: "the S&P 500" };
-    return priceChart("balanced", rep.symbol, rep.of);
+  if (t === "market_event") {
+    const rep = repProxy(ev);
+    return rep ? priceChart("balanced", rep.symbol, rep.of) : { kind: "none" };
   }
   const rep = repProxy(ev);   // macro / policy
   return rep ? priceChart("supporting", rep.symbol, rep.of) : { kind: "none" };
@@ -176,7 +166,7 @@ export function buildWhoAffected(ev: MarketEvent, _linked: ThemeIntelligence[]):
     .slice(0, 5).map((c) => chip(c, isTicker(c) ? "ticker" : "company")));
   const industries = dedupe((ev.industries ?? []).slice(0, 5).map((i) => chip(i, "sector")));
   const rep = repProxy(ev);
-  const markets = rep ? [chip(rep.of, "macro")] : [];
+  const markets = rep ? [chip(rep.symbol === "TIP" ? "Treasuries" : rep.of, "macro")] : [];
 
   // relationship_weights is copied from theme configuration. A signed weight
   // describes thematic context; it is not evidence of THIS event's impact.
@@ -246,9 +236,11 @@ export function buildEventView(dossier: EventDossier | null, feed: FeedResponse 
   const whoAffected = buildWhoAffected(ev, linked);
   const whyInvestorsCare = buildWhyCare(ev, explanation, whoAffected);
   const evidence = buildEvidence(ev);
-  const reports = (feed?.clusters ?? []).flatMap(c => [c.primary, ...(c.related ?? [])]);
-  for (const item of evidence?.items ?? []) {
-    const report = reports.find(r => r.url === item.url && r.title === item.title);
+  const reports = [...(feed?.items ?? []), ...(feed?.clusters ?? []).flatMap(c => [c.primary, ...(c.related ?? [])])];
+  // Join on raw evidence before punctuation or whitespace is normalized.
+  for (const [index, item] of (evidence?.items ?? []).entries()) {
+    const raw = ev.evidence[index];
+    const report = reports.find(r => "snippet" in r && r.snippet?.trim() && !!raw.url && r.url === raw.url && r.title === raw.title && (!r.source || r.source === raw.source));
     if (report && "snippet" in report && report.snippet?.trim()) item.excerpt = sanitizeCopy(report.snippet) ?? undefined;
   }
 
