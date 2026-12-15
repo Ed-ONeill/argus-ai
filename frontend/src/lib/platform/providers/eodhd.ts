@@ -75,12 +75,12 @@ export class EODHDProvider implements DataProvider {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-      const res = await fetch(url.toString(), { signal: controller.signal });
+      const res = await fetch(url.toString(), { signal: controller.signal, cache: "no-store" });
       if (!res.ok) {
         return { data: null, quality: null, endpoint: tokenFreeEndpoint, httpStatus: res.status, outcome: "error" };
       }
       const raw = await res.json();
-      const series = normalizeEodhdEod(raw, symbol, exchange, new Date().toISOString());
+      const series = normalizeEodhdEod(raw, symbol, exchange, new Date().toISOString(), typeof params.to === "string" ? params.to : undefined);
       if (!series) {
         return { data: null, quality: null, endpoint: tokenFreeEndpoint, httpStatus: res.status, outcome: "empty" };
       }

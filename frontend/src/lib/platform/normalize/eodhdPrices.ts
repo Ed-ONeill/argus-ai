@@ -2,7 +2,7 @@
 // PriceSeries. Deterministic and side-effect-free (takes `now` explicitly), so it is
 // independently testable and never depends on the wall clock or network.
 
-import { makeQuality } from "../quality";
+import { closeQuality, dailyWindow, validBar } from "../dailyClose";
 import type { PricePoint, PriceSeries } from "../types/prices";
 
 // EODHD /eod JSON row (fmt=json): ascending by date.
@@ -13,6 +13,7 @@ export interface EodhdEodBar {
 }
 
 function num(v: unknown): number | null {
+  if (typeof v !== "number" && (typeof v !== "string" || !v.trim())) return null;
   const n = typeof v === "number" ? v : Number(v);
   return Number.isFinite(n) ? n : null;
 }
@@ -20,13 +21,16 @@ function num(v: unknown): number | null {
 /** Normalize a raw EODHD /eod payload. Returns null on empty/malformed input so the
  *  caller resolves to honest absence — never a fabricated series. */
 export function normalizeEodhdEod(
-  raw: unknown, symbol: string, exchange: string, now: string,
+  raw: unknown, symbol: string, exchange: string, now: string, to?: string,
 ): PriceSeries | null {
   if (!Array.isArray(raw) || raw.length === 0) return null;
 
+  const time = Date.parse(now);
+  if (!Number.isFinite(time)) return null;
+  const window = dailyWindow(exchange, time, to);
   const points: PricePoint[] = [];
   for (const row of raw as EodhdEodBar[]) {
-    if (!row || typeof row.date !== "string") continue;
+    if (!row || typeof row.date !== "string" || !validBar(row.date, exchange, window)) continue;
     const c = num(row.close);
     if (c == null) continue;                 // no close → not a usable bar
     const o = num(row.open) ?? c;
@@ -41,7 +45,6 @@ export function normalizeEodhdEod(
   points.sort((a, b) => a.t.localeCompare(b.t));  // oldest → newest, deterministic
   const lastDate = points[points.length - 1].t;
   const asOf = `${lastDate}T00:00:00.000Z`;
-  const delayMs = Math.max(0, Date.parse(now) - Date.parse(asOf));
 
   return {
     symbol,
@@ -49,6 +52,6 @@ export function normalizeEodhdEod(
     points,
     adjusted: true,
     asOf,
-    quality: makeQuality("eodhd", asOf, { grade: "DELAYED", delayMs }),
+    quality: closeQuality(asOf, window, time),
   };
 }

@@ -11,6 +11,7 @@
 
 import { useMemo, useState } from "react";
 import { ArgusChart, changeInfo, toDisplayPoints } from "@/lib/platform/chart";
+import { describeClose } from "@/lib/platform/dailyClose";
 import { useSeries } from "@/lib/platform/hooks/useSeries";
 import { EntityChip } from "@/components/common/EntityChip";
 import { cn } from "@/lib/utils";
@@ -59,12 +60,13 @@ export function AdaptiveHero({ story, plan, why, watchLine }: {
             representative for {inst.representativeOf}
           </span>
         )}
+        <span className="text-[10px] text-ink-secondary">{describeClose(series)}</span>
       </figcaption>
       <ArgusChart
         series={series}
         variant={mode === "chart-dominant" ? "full" : "compact"}
         config={{ height: mode === "chart-dominant" ? 260 : 120 }}
-        ariaLabel={`${inst.symbol} price, ${change ? `${change.direction} ${Math.abs(change.pctChange).toFixed(2)} percent over ${points.length} sessions` : ""}, delayed`}
+        ariaLabel={`${inst.symbol} price, ${change ? `${change.direction} ${Math.abs(change.pctChange).toFixed(2)} percent over ${points.length} sessions` : ""}, ${describeClose(series)}`}
       />
       {mode === "chart-dominant" && (
         <div className="mt-2 flex gap-1" role="group" aria-label="Timeframe">

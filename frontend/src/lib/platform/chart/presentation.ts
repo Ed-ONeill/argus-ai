@@ -6,6 +6,7 @@
 // every other grade (DELAYED / STALE / PARTIAL / ESTIMATED) gets a plain label and no
 // live styling. Copy avoids em/en dashes to match Argus house style.
 
+import { closeLabel } from "../dailyClose";
 import { isLive, type DataQuality } from "@/lib/platform/quality";
 
 export interface QualityBadge {
@@ -28,6 +29,8 @@ const GRADE_LABEL: Record<DataQuality["grade"], string> = {
  */
 export function qualityBadge(quality: DataQuality | null | undefined): QualityBadge | null {
   if (!quality) return null;
+  const close = closeLabel(quality);
+  if (close) return { label: close, live: false };
   const live = isLive(quality);
   if (live) return { label: GRADE_LABEL.REALTIME, live: true };
   // Non-live: a realtime grade that is no longer fresh must not read as "Live".

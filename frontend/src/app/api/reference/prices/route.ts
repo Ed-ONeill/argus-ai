@@ -14,15 +14,33 @@
 import { NextResponse } from "next/server";
 import { ensureProvidersWired } from "@/lib/platform/wiring";
 import { createClient } from "@/lib/supabase/server";
+import { closeQuality, dailyWindow, DAY_CACHE_MS, RETRY_MS } from "@/lib/platform/dailyClose";
+import type { DomainResult } from "@/lib/platform/domain";
 import type { PriceSeries } from "@/lib/platform/types/prices";
 
 export const dynamic = "force-dynamic";
 
-const TTL_MS = 6 * 60 * 60 * 1000;        // EOD data — cache 6h
 const STALE_TTL_MS = 24 * 60 * 60 * 1000; // serve stale up to 24h on failure
 
-interface Entry { series: PriceSeries; storedAt: number }
+interface Entry {
+  series: PriceSeries;
+  storedAt: number;
+  refreshAt: number;
+  failed: boolean;
+  retries: number;
+}
 const cache = new Map<string, Entry>();
+const pending = new Map<string, Promise<DomainResult<PriceSeries>>>();
+
+function serve(entry: Entry, now: number, to: string | undefined, cacheHit: boolean) {
+  const window = dailyWindow(entry.series.exchange, now, to);
+  const quality = closeQuality(entry.series.asOf, window, now, entry.failed);
+  const refreshAt = Math.min(entry.refreshAt, window.nextCheck ?? Infinity);
+  return NextResponse.json({
+    series: { ...entry.series, quality }, quality, absent: false, refreshAt, checkedAt: now,
+    ...(cacheHit && { cacheHit }), ...(quality.freshness === "stale" && { stale: true }),
+  });
+}
 
 // Per-user sliding-window limit on the PAID (cache-miss) path. Generous enough for a normal first
 // page load (a dozen-plus symbols, then 6h-cached), tight enough to stop a loop from burning the
@@ -53,8 +71,8 @@ export async function GET(req: Request) {
   const cached = cache.get(key);
 
   // Fresh cache hit — free, served without gating.
-  if (cached && now - cached.storedAt < TTL_MS) {
-    return NextResponse.json({ series: cached.series, quality: cached.series.quality, absent: false, cacheHit: true });
+  if (cached && now < cached.refreshAt) {
+    return serve(cached, now, to, true);
   }
 
   // Cache miss => this request may spend the metered EODHD key. Require a real user, then rate-limit.
@@ -67,19 +85,40 @@ export async function GET(req: Request) {
     return NextResponse.json({ series: null, absent: true, reason: "rate_limited" }, { status: 429 });
   }
 
-  const registry = ensureProvidersWired();
-  const result = await registry.fetchDomain<PriceSeries>("historical_prices", { symbol, exchange, from, to });
+  // Several tabs may reach the same publication deadline simultaneously.
+  const ready = cache.get(key);
+  if (ready && Date.now() < ready.refreshAt) return serve(ready, Date.now(), to, true);
+  let request = pending.get(key);
+  if (!request) {
+    request = ensureProvidersWired().fetchDomain<PriceSeries>("historical_prices", { symbol, exchange, from, to })
+      .finally(() => pending.delete(key));
+    pending.set(key, request);
+  }
+  const result = await request;
 
-  if (!result.absent && result.data) {
-    cache.set(key, { series: result.data, storedAt: now });
-    return NextResponse.json({ series: result.data, quality: result.quality, absent: false });
+  const readAt = Date.now();
+  const current = cache.get(key);
+  if (current && readAt < current.refreshAt) return serve(current, readAt, to, true);
+  const window = dailyWindow(exchange, readAt, to);
+  const valid = !result.absent && result.data && (!current || result.data.asOf >= current.series.asOf);
+  const series = valid ? result.data : current?.series;
+  const storedAt = valid ? readAt : current?.storedAt;
+  if (!series || storedAt == null || readAt - storedAt >= STALE_TTL_MS) {
+    cache.delete(key);
+    return NextResponse.json({ series: null, quality: null, absent: true, reason: result.absent ? result.reason : "older_data",
+      checkedAt: readAt, refreshAt: Math.min(readAt + DAY_CACHE_MS, window.nextFetch ?? Infinity) });
   }
 
-  // Provider failed — serve stale (LABELED) if we have a recent copy; else honest absence.
-  if (cached && now - cached.storedAt < STALE_TTL_MS) {
-    const stale: PriceSeries = { ...cached.series, quality: { ...cached.series.quality, freshness: "stale", grade: "STALE" } };
-    return NextResponse.json({ series: stale, quality: stale.quality, absent: false, stale: true });
-  }
-
-  return NextResponse.json({ series: null, quality: null, absent: true, reason: result.reason });
+  // Limit extra paid reads to two short retries per missed close, then
+  // resume the normal cadence. Never extend fallback lifetime on failure.
+  const behind = !valid || closeQuality(series.asOf, window, readAt).closeState === "late";
+  const retries = behind ? (current?.retries ?? 0) + 1 : 0;
+  const refreshAt = Math.min(
+    readAt + (behind && retries <= 2 ? RETRY_MS : DAY_CACHE_MS),
+    window.nextFetch ?? Infinity,
+    storedAt + STALE_TTL_MS,
+  );
+  const entry = { series, storedAt, failed: !valid, refreshAt, retries };
+  cache.set(key, entry);
+  return serve(entry, readAt, to, false);
 }

@@ -75,6 +75,11 @@ export default function MarketPage() {
   const onSelect = (b: RotationBlock) => setFocusedId(b.id);
   const viz = view.visualization;
   const available = viz.kind === "rotation-map" ? [...viz.rising, ...viz.falling, ...viz.steady] : [];
+  const staleSymbols = blockInputs
+    .filter(({ block }) => available.some(b => b.id === block.id))
+    .map(({ block }) => block.proxyOf ?? block.symbol)
+    .concat(benchmark ? [SECTOR_BENCHMARK.symbol] : [])
+    .filter(symbol => seriesMap[symbol]?.stale);
   const selected = available.find(b => b.id === focusedId) ?? available[0];
   const selectedInput = blockInputs.find(b => b.block.id === selected?.id);
   const selectedSymbol = selectedInput?.block.proxyOf ?? selectedInput?.block.symbol;
@@ -97,6 +102,7 @@ export default function MarketPage() {
         <div className="mb-8 border-l-2 border-cyan-200/60 pl-5">
           <p className="discovery-eyebrow">The current picture / {window}</p>
           <p className="mt-3 max-w-[65ch] font-serif text-xl leading-relaxed sm:text-2xl">{anyLoading && viz.kind === "none" ? "Reading the available price history…" : view.posture.sentence}</p>
+          {staleSymbols.length > 0 && <p className="mt-2 text-sm text-amber-300">Stale closes in this comparison · {staleSymbols.join(", ")}</p>}
         </div>
         <div className="flex flex-col gap-8">
           {/* 2. Rotation Map (with the zoom + window controls) */}

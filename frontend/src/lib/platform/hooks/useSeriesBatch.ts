@@ -6,7 +6,7 @@
 // degrades per symbol rather than failing the whole set. Built for the Market Rotation Map.
 
 import { useQueries } from "@tanstack/react-query";
-import { fetchSeries, seriesQueryKey, type SeriesResponse, type UseSeriesOptions, type UseSeriesResult } from "./useSeries";
+import { fetchSeries, seriesQueryKey, seriesTiming, type UseSeriesOptions, type UseSeriesResult } from "./useSeries";
 
 export interface BatchSymbol { symbol: string; exchange?: string }
 
@@ -21,9 +21,7 @@ export function useSeriesBatch(
         queryKey: seriesQueryKey(it.symbol, o),
         queryFn: () => fetchSeries(it.symbol, o),
         enabled: (opts.enabled ?? true) && !!it.symbol,
-        staleTime: 6 * 60 * 60 * 1000,
-        refetchInterval: 6 * 60 * 60 * 1000,
-        placeholderData: (prev: SeriesResponse | undefined) => prev,
+        ...seriesTiming,
       };
     }),
   });
@@ -33,10 +31,10 @@ export function useSeriesBatch(
     const q = results[i];
     const enabled = (opts.enabled ?? true) && !!it.symbol;
     map[it.symbol] = {
-      series: q.data?.series ?? null,
-      quality: q.data?.quality ?? null,
-      absent: q.data?.absent ?? !enabled,
-      stale: q.data?.stale ?? false,
+      series: q.isError ? null : q.data?.series ?? null,
+      quality: q.isError ? null : q.data?.quality ?? null,
+      absent: q.isError || (q.data?.absent ?? !enabled),
+      stale: !!q.data?.stale || q.data?.quality?.freshness === "stale",
       isLoading: q.isLoading && enabled,
       isError: q.isError,
       refetch: () => void q.refetch(),

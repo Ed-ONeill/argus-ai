@@ -9,6 +9,7 @@ import { useFeed } from "@/hooks/useFeed";
 import { useEntityRelationships } from "@/hooks/useEntityRelationships";
 import { buildCompanyDossier } from "@/lib/intel/dossier";
 import { buildCompanyView, buildConnectionMemory, type CompanyDevelopment, type ConnectedConcept } from "@/lib/companyView";
+import { describeClose } from "@/lib/platform/dailyClose";
 import { useSeries } from "@/lib/platform/hooks/useSeries";
 import { ArgusChart, changeInfo, toDisplayPoints } from "@/lib/platform/chart";
 import { EntityChip } from "@/components/common/EntityChip";
@@ -36,14 +37,14 @@ function HeroChart({ ticker, name }: { ticker: string; name: string }) {
 
   return (
     <div>
-      <div className="flex items-baseline gap-3">
+      <div className="flex flex-wrap items-baseline gap-3">
         {change ? (
           <>
             <span className="font-mono text-[26px] tabular-nums text-ink">{price(change.last)}</span>
             <span className={cn("font-mono text-[14px] tabular-nums", up ? "text-emerald-400" : down ? "text-rose-400" : "text-ink-muted")}>
               {up ? "+" : ""}{change.pctChange.toFixed(2)}%
             </span>
-            <span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-ink-faint">delayed</span>
+            <span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-ink-faint">{describeClose(series)}</span>
           </>
         ) : (
           <span className="text-[13px] text-ink-muted">Price data unavailable for {ticker}.</span>
@@ -51,7 +52,7 @@ function HeroChart({ ticker, name }: { ticker: string; name: string }) {
       </div>
       <div className="mt-2">
         <ArgusChart series={series} variant="full" config={{ height: 280, showLastValue: "hover" }}
-          ariaLabel={`${name} price${change ? `, ${change.direction} ${Math.abs(change.pctChange).toFixed(2)} percent over ${points.length} sessions` : ""}, delayed`} />
+          ariaLabel={`${name} price${change ? `, ${change.direction} ${Math.abs(change.pctChange).toFixed(2)} percent over ${points.length} sessions` : ""}, ${describeClose(series)}`} />
       </div>
       <div className="mt-2 flex gap-1" role="group" aria-label="Timeframe">
         {RANGES.map((r) => (

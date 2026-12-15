@@ -5,6 +5,7 @@
 // This replaces the former ticker-hash placeholders; the data is end-of-day, so the tape must be
 // labeled delayed / at close, never live.
 
+import { closeLabel } from "./platform/dailyClose";
 import type { PriceSeries } from "./platform/types/prices";
 
 export interface TapeQuote { price: number; pct: number; up: boolean; spark: string }
@@ -22,7 +23,7 @@ export function verifiedIndustryQuote(symbol: string, series: PriceSeries | null
   const quote = buildTapeQuote(series);
   const asOf = series.points.filter(p => Number.isFinite(p.adjClose) || Number.isFinite(p.c)).at(-1)?.t?.slice(0, 10);
   return quote && asOf && /^\d{4}-\d{2}-\d{2}$/.test(asOf)
-    ? { ...quote, asOf, stale: series.quality.freshness === "stale" } : null;
+    ? { ...quote, asOf, ...(series.quality.closeState && { status: closeLabel(series.quality) }), stale: series.quality.freshness === "stale" } : null;
 }
 
 /** Build a real tape quote from a price series. Uses split/dividend-adjusted closes when present.

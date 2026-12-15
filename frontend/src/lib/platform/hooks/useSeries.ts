@@ -6,6 +6,7 @@
 // speaks only to the server route (key stays server-side) and surfaces DataQuality so
 // consumers can label delayed/stale and honor honest absence.
 
+import { DAY_CACHE_MS, RETRY_MS } from "../dailyClose";
 import { useQuery } from "@tanstack/react-query";
 import type { DataQuality } from "@/lib/platform/quality";
 import type { PriceSeries } from "@/lib/platform/types/prices";
@@ -15,6 +16,8 @@ export interface SeriesResponse {
   quality: DataQuality | null;
   absent: boolean;
   stale?: boolean;
+  refreshAt?: number;
+  checkedAt?: number;
   reason?: string;
 }
 
@@ -47,8 +50,27 @@ export async function fetchSeries(symbol: string, opts: UseSeriesOptions): Promi
   if (opts.from) qs.set("from", opts.from);
   if (opts.to) qs.set("to", opts.to);
   const res = await fetch(`/api/reference/prices?${qs.toString()}`);
-  return res.json();
+  const body: SeriesResponse = await res.json();
+  // Translate the server deadline to the device clock. A clock running
+  // ahead must not cause a tight refetch loop.
+  if (body.refreshAt && body.checkedAt) {
+    body.refreshAt = Date.now() + Math.max(0, body.refreshAt - body.checkedAt);
+  }
+  return body;
 }
+
+type SeriesQuery = { state: { data?: SeriesResponse; dataUpdatedAt: number; status: string } };
+
+// Recheck an open tab when a close becomes due, including after tab sleep.
+// No polling loop on auth errors, provider absence, or network failure.
+export const seriesTiming = {
+  refetchOnWindowFocus: true,
+  refetchOnReconnect: true,
+  staleTime: ({ state }: SeriesQuery) => state.status === "error" ? 0
+    : state.data?.refreshAt ? Math.max(0, state.data.refreshAt - state.dataUpdatedAt) : DAY_CACHE_MS,
+  refetchInterval: ({ state }: SeriesQuery) => state.status === "error" ? RETRY_MS
+    : state.data?.refreshAt ? Math.max(1000, state.data.refreshAt - Date.now()) : DAY_CACHE_MS,
+};
 
 export function useSeries(symbol: string | null | undefined, opts: UseSeriesOptions = {}): UseSeriesResult {
   const enabled = (opts.enabled ?? true) && !!symbol;
@@ -56,16 +78,14 @@ export function useSeries(symbol: string | null | undefined, opts: UseSeriesOpti
     queryKey: seriesQueryKey(symbol, opts),
     queryFn: () => fetchSeries(symbol as string, opts),
     enabled,
-    staleTime: 6 * 60 * 60 * 1000,       // EOD — 6h
-    refetchInterval: 6 * 60 * 60 * 1000,
-    placeholderData: (prev) => prev,
+    ...seriesTiming,
   });
 
   return {
-    series: q.data?.series ?? null,
-    quality: q.data?.quality ?? null,
-    absent: q.data?.absent ?? !enabled,   // honest absence until loaded / when disabled
-    stale: q.data?.stale ?? false,
+    series: q.isError ? null : q.data?.series ?? null,
+    quality: q.isError ? null : q.data?.quality ?? null,
+    absent: q.isError || (q.data?.absent ?? !enabled),   // honest absence until loaded / when disabled
+    stale: !!q.data?.stale || q.data?.quality?.freshness === "stale",
     isLoading: q.isLoading && enabled,
     isError: q.isError,
     refetch: () => void q.refetch(),

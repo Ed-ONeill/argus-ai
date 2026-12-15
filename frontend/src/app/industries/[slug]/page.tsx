@@ -417,7 +417,7 @@ function IndustryTape({ tickers }: { tickers: string[] }) {
         <span className="text-[13px] font-bold font-mono tracking-tight" style={{ color: "rgba(255,255,255,0.92)" }}>{sym}</span>
         <span className="text-[8.5px]" style={{ color: col }}>{q.up ? "▲" : "▼"}</span>
         <span className="text-[13px] font-semibold font-mono tabular-nums inline-block text-right" style={{ color: "rgba(255,255,255,0.78)", minWidth: 48 }}>{q.price.toFixed(2)} USD</span>
-        <span className="text-[9px] text-white/50">{q.asOf}{q.stale ? " · stale" : ""}</span>
+        <span className="text-[9px] text-white/50">{q.asOf}{q.status ? " · " + q.status : q.stale ? " · stale" : ""}</span>
         <span className="text-[12.5px] font-bold font-mono tabular-nums inline-block text-right" style={{ color: col, minWidth: 52 }}>{q.up ? "+" : ""}{q.pct.toFixed(2)}%</span>
         {showSpark && (
           <svg width={30} height={11} viewBox="0 0 30 11" className="self-center" aria-hidden style={{ opacity: 0.42 }}>
