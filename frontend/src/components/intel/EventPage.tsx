@@ -16,6 +16,7 @@ import { namedOrganizations, nextCheck, sourceArticle } from "@/lib/reporting";
 import { useFeed } from "@/hooks/useFeed";
 import { buildEventDossier } from "@/lib/intel/dossier";
 import { buildEventView, type EventChip, type EvidenceItem, type PriceChartViz } from "@/lib/eventView";
+import { describeClose } from "@/lib/platform/dailyClose";
 import { useSeries } from "@/lib/platform/hooks/useSeries";
 import { ArgusChart, changeInfo, toDisplayPoints } from "@/lib/platform/chart";
 import { EntityChip } from "@/components/common/EntityChip";
@@ -51,13 +52,13 @@ function HeroChart({ viz }: { viz: PriceChartViz }) {
         )}
         {change && (
           <span className={cn("font-mono text-[13px] tabular-nums", up ? "text-emerald-400" : down ? "text-rose-400" : "text-ink-muted")}>
-            {up ? "+" : ""}{change.pctChange.toFixed(2)}% <span className="text-[8px] uppercase tracking-[0.12em] text-ink-faint">delayed</span>
+            {up ? "+" : ""}{change.pctChange.toFixed(2)}% <span className="text-[8px] uppercase tracking-[0.12em] text-ink-faint">{describeClose(series)}</span>
           </span>
         )}
       </figcaption>
       <ArgusChart series={series} variant={dominant ? "full" : "compact"}
         config={{ height: viz.prominence === "dominant" ? 260 : viz.prominence === "balanced" ? 200 : 110, showLastValue: "hover" }}
-        ariaLabel={`${viz.symbol} price, delayed`} />
+        ariaLabel={`${viz.symbol} price, ${describeClose(series)}`} />
       {dominant && (
         <div className="mt-2 flex gap-1" role="group" aria-label="Timeframe">
           {RANGES.map((r) => (

@@ -32,8 +32,8 @@ function PulseCell({ symbol, label, from }: { symbol: string; label: string; fro
         <span className={cn("font-mono text-[10px]", quote.pct == null || quote.pct === 0 ? "text-ink-muted" : quote.pct > 0 ? "text-emerald-400" : "text-rose-400")}>
           {quote.pct == null ? "Change unavailable" : `${quote.pct > 0 ? "+" : ""}${quote.pct.toFixed(2)}% vs prior available close`}
         </span>
-        <time dateTime={quote.asOf} className="text-[9px] text-ink-faint">As of {quote.asOf} UTC</time>
-        {quote.stale && <span className="text-[9px] text-amber-400">Marked stale</span>}
+        <time dateTime={quote.asOf} className="text-[9px] text-ink-faint">Session · {quote.asOf}</time>
+        {(quote.stale || quote.status) && <span className={quote.stale ? "text-[9px] text-amber-400" : "text-[9px] text-ink-secondary"}>{quote.status ?? "Marked stale"}</span>}
       </> : <span className="text-[10px] text-ink-muted">{isLoading ? "Loading price…" : "Price unavailable"}</span>}
     </div>
   );

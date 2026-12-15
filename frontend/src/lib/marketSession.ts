@@ -32,13 +32,19 @@ export interface SessionInfo {
   framing: string;
 }
 
-// US equity market full closures (extend yearly). YYYY-MM-DD in ET.
+// US equity sessions in ET. Extend together with calendarEnd.
+// https://www.nyse.com/trade/hours-calendars
+export const calendarEnd = "2028-12-31";
 const HOLIDAYS = new Set<string>([
   "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25",
   "2026-06-19", "2026-07-03", "2026-09-07", "2026-11-26", "2026-12-25",
+  "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
+  "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
+  "2028-01-17", "2028-02-21", "2028-04-14", "2028-05-29", "2028-06-19",
+  "2028-07-04", "2028-09-04", "2028-11-23", "2028-12-25",
 ]);
 // Early-close (13:00 ET) sessions.
-const HALF_DAYS = new Set<string>(["2026-11-27", "2026-12-24"]);
+const HALF_DAYS = new Set<string>(["2026-11-27", "2026-12-24", "2027-11-26", "2028-07-03", "2028-11-24"]);
 
 const LABELS: Record<BriefState, string> = {
   overnight: "Overnight",
@@ -89,6 +95,26 @@ function easternParts(now: Date): { y: number; m: number; d: number; minutes: nu
 const iso = (y: number, m: number, d: number) =>
   `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 
+export function usTradingDay(date: string): boolean {
+  const day = new Date(date + "T00:00:00Z").getUTCDay();
+  return day >= 1 && day <= 5 && !HOLIDAYS.has(date);
+}
+const closeMinute = (date: string) => HALF_DAYS.has(date) ? 13 * 60 : 16 * 60;
+
+// Used by daily series only. All intervals below are within one ET calendar
+// day. Date arithmetic for the previous session uses date keys, never 24h ET.
+export function usSessionClock(now: Date) {
+  const { y, m, d, minutes } = easternParts(now);
+  const today = iso(y, m, d);
+  const day = usTradingDay(today);
+  const close = closeMinute(today);
+  const previous = new Date(today + "T00:00:00Z");
+  do { previous.setUTCDate(previous.getUTCDate() - 1); }
+  while (!usTradingDay(previous.toISOString().slice(0, 10)));
+  const closeAt = now.getTime() - now.getTime() % 60000 + (close - minutes) * 60000;
+  return { today, day, minutes, close, closeAt, previous: previous.toISOString().slice(0, 10) };
+}
+
 export function resolveSession(now: Date): SessionInfo {
   const { y, m, d, minutes, weekday, clock } = easternParts(now);
   const dayKey = iso(y, m, d);
@@ -106,7 +132,7 @@ export function resolveSession(now: Date): SessionInfo {
   if (HOLIDAYS.has(dayKey)) return build("holiday", false);
 
   const OPEN = 9 * 60 + 30;
-  const CLOSE = HALF_DAYS.has(dayKey) ? 13 * 60 : 16 * 60;
+  const CLOSE = closeMinute(dayKey);
 
   if (minutes < 4 * 60) return build("overnight", false);
   if (minutes < OPEN) return build("premarket", false);

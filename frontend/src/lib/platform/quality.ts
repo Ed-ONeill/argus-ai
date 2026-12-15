@@ -14,6 +14,8 @@ export interface DataQuality {
   delayMs: number;      // provider delay at read time (0 = realtime)
   freshness: Freshness;
   grade: QualityGrade;
+  // A session date does not identify a live quote or a provider delivery time.
+  closeState?: "latest" | "previous" | "closed" | "awaiting" | "historical" | "unverified" | "late" | "fallback";
 }
 
 const DEFAULT_STALE_AFTER_MS = 15 * 60 * 1000;

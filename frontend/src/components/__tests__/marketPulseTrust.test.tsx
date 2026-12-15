@@ -17,7 +17,7 @@ it("identifies the IBIT share price and its date even when SPY is unavailable", 
   expect(screen.getByText("Bitcoin proxy")).toBeTruthy();
   expect(screen.getByText("$46.86")).toBeTruthy();
   expect(screen.getByText("Adjusted close · USD/share")).toBeTruthy();
-  expect(screen.getByText("As of 2026-10-09 UTC")).toBeTruthy();
+  expect(screen.getByText("Session · 2026-10-09")).toBeTruthy();
   expect(screen.getAllByText("Price unavailable")).toHaveLength(7);
   expect(screen.getByRole("img").getAttribute("aria-label")).toContain("IBIT ETF adjusted close history");
 });
