@@ -96,6 +96,26 @@ def test_feed_status_requires_auth(client, auth_on):
     assert client.get("/api/feed/status").status_code == 401
 
 
+def test_regulator_documents_require_auth_and_bypass_event_processing(client, auth_on, monkeypatch):
+    from api.routes import feed
+    from app.regulatory_documents import Group
+
+    calls = []
+
+    def snapshot():
+        calls.append(1)
+        return [Group("cma_cases", "CMA", "updated", "unavailable", None, ())]
+
+    monkeypatch.setattr(feed.regulatory_documents, "snapshot", snapshot)
+    monkeypatch.setattr(feed, "run_pipeline", lambda **kw: pytest.fail("unexpected recompute"))
+    assert client.get("/api/feed/regulators/").status_code == 401
+    assert not calls
+    result = client.get("/api/feed/regulators/", headers=_bearer())
+    assert result.status_code == 200 and calls == [1]
+    assert result.json() == [{"key": "cma_cases", "authority": "CMA", "date_field": "updated",
+                              "status": "unavailable", "checked_at": None, "documents": []}]
+
+
 def test_feed_status_exposes_diagnostics_without_secrets(client, auth_on):
     r = client.get("/api/feed/status", headers=_bearer())
     assert r.status_code == 200
