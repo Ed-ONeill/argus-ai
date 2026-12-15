@@ -20,6 +20,7 @@ import { WatchBrief } from "@/components/saved/WatchBrief";
 import { ResearchTools } from "@/components/saved/ResearchTools";
 import { MarketFeed } from "@/components/feed/MarketFeed";
 import { MarketLandscape } from "@/components/feed/MarketLandscape";
+import { RegulatoryDocuments } from "@/components/feed/RegulatoryDocuments";
 import type { LandscapeNode } from "@/lib/marketLandscape";
 import { formatRelativeAge } from "@/lib/utils";
 
@@ -96,6 +97,7 @@ export default function FeedPage() {
             <MarketLandscape feed={data} activeId={focusNode?.id ?? null} onFocus={setFocusNode} />
           </div>
 
+          {!focusNode && <RegulatoryDocuments />}
           <div className="mt-10 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_250px]">
           <ResearchTools>
           <div className="min-w-0">

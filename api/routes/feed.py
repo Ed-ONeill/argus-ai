@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from app.feeds           import FeedItem, FEED_REGISTRY, category_breakdown, source_breakdown
 from app.config          import settings
 from app.feed_health import snapshot_is_stale
+from app.regulatory_documents import Group as RegulatoryGroup, regulatory_documents
 from app.processed_cache import ProcessedFeed, feed_cache, make_cache_key
 from app.background      import refresher, run_pipeline, WARM_TARGETS
 from app.clustering      import StoryCluster, WhatMattersNowItem as _WMNItem
@@ -622,6 +623,12 @@ def _run_inline(
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
+
+@router.get("/regulators/", response_model=list[RegulatoryGroup])
+def list_regulatory_documents() -> list[RegulatoryGroup]:
+    """Independent, cached documents. No feed refresh or evidence mutation."""
+    return regulatory_documents.snapshot()
+
 
 @router.get("/sources/", response_model=list[SourceInfo])
 def list_sources() -> list[SourceInfo]:
